@@ -212,7 +212,7 @@ async function detect(a){
 }
 
 $('#key').value=localStorage.exeklipKey||'';
-$('#key').onchange=e=>localStorage.exeklipKey=e.target.value.trim();
+$('#key').oninput=e=>localStorage.exeklipKey=e.target.value.trim();
 // Kuota: dicatat di browser ini; waktu tunggu diambil dari balasan layanan
 const load=(n,d)=>{try{return JSON.parse(localStorage[n])||d}catch{return d}};
 function cool(n,msg,after){
@@ -248,7 +248,7 @@ function wav(a){
   return new Blob([d],{type:'audio/wav'});
 }
 for(const [id,n] of [['gkey','exeklipGemini'],['akey','exeklipAssembly']]){
-  $('#'+id).value=localStorage[n]||'';$('#'+id).onchange=e=>localStorage[n]=e.target.value.trim();
+  $('#'+id).value=localStorage[n]||'';$('#'+id).oninput=e=>localStorage[n]=e.target.value.trim();
 }
 $('#svc').value=localStorage.exeklipSvc||'';$('#svc').onchange=e=>localStorage.exeklipSvc=e.target.value;
 const keys=()=>{const o={groq:$('#key').value.trim(),gemini:$('#gkey').value.trim(),assembly:$('#akey').value.trim()},only=$('#svc').value;
