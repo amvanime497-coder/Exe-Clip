@@ -57,7 +57,7 @@ body:has(#beranda:not([hidden])) main{padding-bottom:calc(68px + env(safe-area-i
 @media(max-width:600px){#beranda .phone{--h:clamp(140px,calc(100vh - 410px),360px);--h:clamp(140px,calc(100dvh - 410px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),360px)}}
 #history summary{overflow-wrap:anywhere;cursor:pointer;padding:14px 0}.pick{display:flex;gap:8px;align-items:center;justify-content:center;min-height:44px}.pick input{width:22px;height:22px}.clip button,.clip .btn{margin:0 4px 8px}#list{text-align:center}
 </style></head><body>
-<nav hidden><a href="#beranda">Beranda</a><a href="#edit">Edit</a><a href="#history">History</a></nav>
+<nav hidden><a href="#beranda">Beranda</a><a href="#edit">Edit</a><a href="#potong">Potong</a><a href="#history">History</a></nav>
 <canvas id="space" aria-hidden="true"></canvas>
 <main>
 <section id="home">
@@ -84,6 +84,14 @@ body:has(#beranda:not([hidden])) main{padding-bottom:calc(68px + env(safe-area-i
 <div class="bar"><b id="prog"></b></div><p id="msg" role="status"></p>
 <div class="grid" id="clips"></div>
 </section>
+<section id="potong" hidden style="text-align:center">
+<h2>Potong</h2>
+<p>Video panjang dipecah otomatis jadi beberapa bagian. Tidak memakai kuota Groq.</p>
+<label class="drop">Pilih video<br><input type="file" id="cfile" accept="video/*"></label>
+<p><label>Durasi tiap bagian <select id="clen"><option value="5">5 menit</option><option value="10">10 menit</option><option value="15" selected>15 menit</option><option value="20">20 menit</option><option value="30">30 menit</option></select></label></p>
+<p><button id="cut" disabled>Potong video</button></p>
+<p id="cmsg" role="status"></p><div id="parts"></div>
+</section>
 <section id="history" hidden><h2>History</h2><p id="hmsg" role="status"></p><p id="tools"><button class="alt" id="delsel" disabled>Hapus pilihan</button> <button class="alt" id="wipe">Hapus semua</button></p><div id="list"></div></section>
 </main>
 <script type="module">
@@ -96,7 +104,7 @@ const videos=()=>tx('readonly',s=>s.getAll()).then(a=>a.sort((p,q)=>q.id-p.id)).
 const fmt=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 
 function route(){
-  const p=['beranda','edit','history'].includes(location.hash.slice(1))?location.hash.slice(1):'home';
+  const p=['beranda','edit','potong','history'].includes(location.hash.slice(1))?location.hash.slice(1):'home';
   document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==p);
   $('nav').hidden=p==='home';
   document.querySelectorAll('nav a').forEach(a=>a.className=a.hash==='#'+p?'on':'');
@@ -296,6 +304,36 @@ $('#go').onclick=async()=>{
   }catch(e){say(/fetch|import/i.test(e.message)?'Gagal mengunduh model AI. Buka lewat link Vercel (bukan pratinjau chat), cek internet, lalu coba lagi.':'Gagal: '+e.message,0)}
   worker?.terminate();worker=null;waiting.clear();localStorage.removeItem('exeklipCrash');
   busy=false;sleep();$('#go').disabled=$('#file').disabled=false;
+};
+
+// Potong: data video disalin apa adanya, tidak direkam ulang
+let cutUrls=[];
+$('#cfile').onchange=e=>$('#cut').disabled=!e.target.files[0];
+$('#cut').onclick=async()=>{
+  const f=$('#cfile').files[0],m=t=>$('#cmsg').textContent=t;
+  if(!f)return;
+  if(busy)return m('Tunggu proses yang sedang berjalan selesai.');
+  busy=true;awake();$('#cut').disabled=$('#cfile').disabled=true;
+  cutUrls.forEach(u=>URL.revokeObjectURL(u));cutUrls=[];$('#parts').textContent='';
+  try{
+    m('Membaca video…');
+    const M=await import('https://cdn.jsdelivr.net/npm/mediabunny@1.66.7/+esm');
+    const open=()=>new M.Input({formats:M.ALL_FORMATS,source:new M.BlobSource(f)});
+    const total=await open().computeDuration(),step=+$('#clen').value*60,n=Math.max(1,Math.ceil((total-5)/step));
+    for(let i=0;i<n;i++){
+      m(`Memotong bagian ${i+1} dari ${n}…`);
+      const output=new M.Output({format:new M.Mp4OutputFormat(),target:new M.BufferTarget()});
+      const job=await M.Conversion.init({input:open(),output,trim:{start:i*step,end:i===n-1?total:(i+1)*step}});
+      if(!job.isValid||job.discardedTracks.length)throw Error('format video ini tidak didukung browser.');
+      await job.execute();
+      const u=URL.createObjectURL(new Blob([output.target.buffer],{type:'video/mp4'}));cutUrls.push(u);
+      const a=document.createElement('a');a.className='btn';a.href=u;a.download=`bagian-${i+1}.mp4`;
+      a.style.cssText='display:block;max-width:360px;margin:8px auto;text-decoration:none';
+      a.textContent=`Download bagian ${i+1} (${fmt(i*step)}–${fmt(Math.min(total,(i+1)*step))})`;$('#parts').append(a);
+    }
+    m(`Selesai, ${n} bagian. Download sebelum halaman ditutup.`);
+  }catch(e){m('Gagal: '+e.message)}
+  busy=false;sleep();$('#cut').disabled=$('#cfile').disabled=false;
 };
 
 // Wajah: dipakai supaya orang yang bicara tidak terpotong saat video dibuat tegak
