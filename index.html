@@ -4,7 +4,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png"><link rel="icon" type="image/png" href="icon-192.png"><meta name="apple-mobile-web-app-title" content="ExeKlip">
 <title>ExeKlip — kliping video otomatis</title>
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;700;800&family=Poppins:wght@700;800&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#000;color:#fff;font:16px/1.6 Archivo,sans-serif}
 main{max-width:980px;margin:auto;padding:24px}h1,h2{font-family:Anton,Impact,sans-serif;font-weight:400;line-height:1.05;margin:.3em 0}
@@ -338,15 +338,15 @@ function draw(x,v,c,g,st){
 
   x.textAlign='center';x.textBaseline='middle';x.lineJoin='round';
   // judul pembuka 3 detik pertama
-  if(c.hook&&el<3){x.font='700 52px Archivo, sans-serif';x.lineWidth=10;x.strokeStyle='#000';x.fillStyle='#fff';
+  if(c.hook&&el<3){x.font='700 46px Poppins, sans-serif';x.lineWidth=10;x.strokeStyle='#000';x.fillStyle='#fff';
     const lines=[''];c.hook.toUpperCase().split(/\s+/).forEach(w=>{const n=lines.length-1,u=(lines[n]+' '+w).trim();if(lines[n]&&x.measureText(u).width>620)lines.push(w);else lines[n]=u});
-    lines.forEach((l,n)=>{x.strokeText(l,W/2,300+n*64,660);x.fillText(l,W/2,300+n*64,660)})}
+    lines.forEach((l,n)=>{x.strokeText(l,W/2,600+n*56,660);x.fillText(l,W/2,600+n*56,660)})}
 
   if(k<0)return;
   const o=g[k][0];if(t>o.e+.4)return;
   const z=pop(t-o.s+.08),w=o.x.toUpperCase();
   x.save();x.translate(W/2,H*.76);x.scale(z,z);
-  x.font='800 84px Archivo, sans-serif';x.lineWidth=20;x.strokeStyle='#2a17c9';x.fillStyle='#fff';
+  x.font='800 88px Poppins, sans-serif';x.lineWidth=20;x.strokeStyle='#000';x.fillStyle='#fff';
   x.strokeText(w,0,0,640);x.fillText(w,0,0,640);x.restore();
 }
 
@@ -376,12 +376,13 @@ function card(c,i,wrap=$('#clips'),src=url,key){
   const p=d.p={v,c,cv,src,key,x:cv.getContext('2d'),g:groups(c),ratio:0,st:{faces:[],seen:0,det:null}};
   cv.p=p;players.push(p);
   const small=()=>{cv.width=360;cv.height=640;p.x.setTransform(.5,0,0,.5,0,0)};small();
-  p.load=()=>{if(!v.getAttribute('src'))v.src=src+'#t='+(c.start||.001)};
+  v.setAttribute('playsinline','');v.onloadedmetadata=()=>{if(v.currentTime<c.start||!v.currentTime)v.currentTime=c.start||.001};
+  p.load=()=>{if(!v.getAttribute('src')){v.src=src;v.load()}};
   p.free=()=>{if(v.getAttribute('src')){v.pause();v.removeAttribute('src');v.load()}};
   const still=()=>draw(p.x,v,c,p.g,p.st);
   v.onseeked=v.onloadeddata=still;
   faceAI().then(det=>{p.st.det=det;still()});
-  document.fonts.load('800 84px Archivo').then(still);
+  Promise.all([document.fonts.load('800 88px Poppins'),document.fonts.load('700 46px Poppins')]).then(still);
   cv.onclick=()=>{if(busy)return;if(active===p&&!v.muted)return stop();play(p);v.muted=false;v.currentTime=c.start;v.play()};
   b.onclick=async()=>{
     if(busy)return say('Tunggu proses yang sedang berjalan selesai.');
@@ -407,7 +408,7 @@ async function render(c,d,i){
     await ready;
     await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=()=>no(Error('Format video tidak didukung browser'))});
     await new Promise(ok=>{v.onseeked=ok;v.currentTime=c.start||.001});
-    await document.fonts.load('800 84px Archivo');
+    await Promise.all([document.fonts.load('800 88px Poppins'),document.fonts.load('700 46px Poppins')]);
     const cv=d.querySelector('canvas'),x=cv.getContext('2d'),g=groups(c),st={faces:[],seen:0,det:await faceAI()};
     const stream=cv.captureStream(30);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
     const type=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
