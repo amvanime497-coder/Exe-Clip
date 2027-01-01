@@ -552,10 +552,24 @@ async function render(c,d,i){
     await v.play();rec.start();
     await new Promise(ok=>{const f=()=>{draw(x,v,c,g,st);if(v.currentTime>=c.end||v.ended)ok();else requestAnimationFrame(f)};f()});
     rec.stop();v.pause();await done;
-    const out=URL.createObjectURL(new Blob(parts,{type})),ext=type.includes('mp4')?'mp4':'webm';
+    // Susun ulang jadi MP4 biasa (H.264 + AAC, 30 fps tetap) supaya bisa dibuka CapCut, TikTok, Reels
+    let file=new Blob(parts,{type:type.split(';')[0]}),ext=type.includes('mp4')?'mp4':'webm';
+    let info=d.querySelector('.conv');if(!info){info=document.createElement('p');info.className='conv';d.append(info)}
+    info.textContent='Merapikan format video, tunggu…';
+    try{
+      const M=await import('https://cdn.jsdelivr.net/npm/mediabunny@1.66.7/+esm');
+      const output=new M.Output({format:new M.Mp4OutputFormat({fastStart:'in-memory'}),target:new M.BufferTarget()});
+      const job=await M.Conversion.init({input:new M.Input({formats:M.ALL_FORMATS,source:new M.BlobSource(file)}),output,
+        video:{codec:'avc',frameRate:30,bitrate:8e6,keyFrameInterval:2,forceTranscode:true},
+        audio:{codec:'aac',bitrate:128e3,sampleRate:48000,forceTranscode:true}});
+      if(!job.isValid||job.discardedTracks.length)throw Error('tidak didukung');
+      await job.execute();
+      file=new Blob([output.target.buffer],{type:'video/mp4'});ext='mp4';info.textContent='Format siap untuk diunggah.';
+    }catch(e){info.textContent='Format tidak bisa dirapikan di browser ini. Coba pakai Chrome di laptop.'}
+    const out=URL.createObjectURL(file);
     let a=d.querySelector('a');if(!a){a=document.createElement('a');a.className='btn';d.append(a)}
     a.href=out;a.download=`exeklip-${i+1}.${ext}`;a.textContent=`Download lagi (${ext.toUpperCase()})`;
-    const f=new File(parts,a.download,{type:type.split(';')[0]});
+    const f=new File([file],a.download,{type:file.type});
     d.querySelector('.share')?.remove();
     if(navigator.canShare?.({files:[f]})){const s=document.createElement('button');s.className='alt share';s.textContent='Bagikan atau simpan';
       s.onclick=()=>navigator.share({files:[f]}).catch(()=>{});d.append(s)}
