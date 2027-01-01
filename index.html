@@ -80,6 +80,8 @@ body:has(#beranda:not([hidden])) main{padding-bottom:calc(68px + env(safe-area-i
 <p><label>Bahasa bicara <select id="lang"><option value="auto">Otomatis</option><option value="indonesian">Indonesia</option><option value="english">English</option></select></label>
 <label>Durasi klip <select id="len"><option value="30">± 30 detik</option><option value="45" selected>± 45 detik</option><option value="60">± 60 detik</option></select></label></p>
 <p><label>Kunci API Groq (supaya teks akurat)<br><input id="key" type="password" autocomplete="off" placeholder="gsk_..." style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat gratis di <a href="https://console.groq.com/keys" target="_blank" style="color:#fff">console.groq.com/keys</a>. Audio videomu akan dikirim ke Groq. Kunci disimpan di browser ini saja.</small></p>
+<p><label>Kunci API Gemini (cadangan, boleh kosong)<br><input id="gkey" type="password" autocomplete="off" style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat di <a href="https://aistudio.google.com/apikey" target="_blank" style="color:#fff">aistudio.google.com/apikey</a>. Dipakai kalau layanan sebelumnya gagal; audiomu dikirim ke sana.</small></p>
+<p><label>Kunci API AssemblyAI (cadangan, boleh kosong)<br><input id="akey" type="password" autocomplete="off" style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat di <a href="https://www.assemblyai.com/dashboard/signup" target="_blank" style="color:#fff">assemblyai.com</a>. Dipakai kalau layanan sebelumnya gagal; audiomu dikirim ke sana.</small></p>
 <p><button id="go" disabled>Analisis dan buat klip</button></p>
 <div class="bar"><b id="prog"></b></div><p id="msg" role="status"></p>
 <div class="grid" id="clips"></div>
@@ -220,16 +222,55 @@ function wav(a){
   for(let i=0;i<a.length;i++)d.setInt16(44+i*2,Math.max(-1,Math.min(1,a[i]))*32767,true);
   return new Blob([d],{type:'audio/wav'});
 }
-async function listen(a,lang,key){
-  const total=a.length/16000,words=[];
-  for(let t=0;t<total;t+=300){
-    if(t&&total-t<1)break; // sisa terlalu pendek ditolak Groq
-    say(`Mendengarkan ${fmt(t)} dari ${fmt(total)}…`,.1+.7*t/total);
-    const f=new FormData();f.append('file',wav(a.subarray(t*16000,(t+300)*16000)),'audio.wav');
+for(const [id,n] of [['gkey','exeklipGemini'],['akey','exeklipAssembly']]){
+  $('#'+id).value=localStorage[n]||'';$('#'+id).onchange=e=>localStorage[n]=e.target.value.trim();
+}
+const keys=()=>({groq:$('#key').value.trim(),gemini:$('#gkey').value.trim(),assembly:$('#akey').value.trim()});
+async function call(name,url,opt){
+  const r=await fetch(url,opt),j=await r.json().catch(()=>null);
+  if(r.ok&&j)return j;
+  throw Error(`${name} menolak (${r.status}). ${j?.error?.message||(typeof j?.error==='string'?j.error:'')}`);
+}
+const GEM='https://generativelanguage.googleapis.com/v1beta/';
+const hear={
+  async groq(blob,lang,key){
+    const f=new FormData();f.append('file',blob,'audio.wav');
     f.append('model','whisper-large-v3');f.append('response_format','verbose_json');f.append('timestamp_granularities[]','word');
     if(lang!=='auto')f.append('language',lang==='english'?'en':'id');
     const r=await groq('audio/transcriptions',key,{method:'POST',body:f});
-    (r.words||[]).forEach(w=>words.push({x:w.word.trim(),s:t+w.start,e:t+w.end}));
+    return(r.words||[]).map(w=>({x:w.word,s:w.start,e:w.end}));
+  },
+  async gemini(blob,lang,key){
+    const data=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.readAsDataURL(blob)});
+    const r=await call('Gemini',GEM+'models/gemini-transcribe-1:generateContent',{method:'POST',headers:{'x-goog-api-key':key,'Content-Type':'application/json'},
+      body:JSON.stringify({contents:[{parts:[{inlineData:{mimeType:'audio/wav',data}}]}],generationConfig:{audioTranscriptionConfig:{wordTimestamp:true,languageCodes:lang==='auto'?[]:[lang==='english'?'en-US':'id-ID']}}})});
+    return(r.candidates?.[0]?.content?.parts||[]).flatMap(q=>q.audioTranscription?.words||[]).map(w=>({x:w.word,s:parseFloat(w.startOffset)||0,e:parseFloat(w.endOffset)||0}));
+  },
+  async assembly(blob,lang,key){
+    const api='https://api.assemblyai.com/v2/',headers={authorization:key};
+    const up=await call('AssemblyAI',api+'upload',{method:'POST',headers,body:blob});
+    let r=await call('AssemblyAI',api+'transcript',{method:'POST',headers:{...headers,'Content-Type':'application/json'},
+      body:JSON.stringify({audio_url:up.upload_url,speech_models:['universal-2'],...(lang==='auto'?{language_detection:true}:{language_code:lang==='english'?'en_us':'id'})})});
+    const id=r.id;
+    for(let i=0;i<100&&r.status!=='completed';i++){
+      if(r.status==='error')throw Error('AssemblyAI gagal. '+r.error);
+      await new Promise(ok=>setTimeout(ok,3000));r=await call('AssemblyAI',api+'transcript/'+id,{headers});
+    }
+    if(r.status!=='completed')throw Error('AssemblyAI terlalu lama merespons.');
+    return(r.words||[]).map(w=>({x:w.text,s:w.start/1000,e:w.end/1000}));
+  }
+};
+async function listen(a,lang,k){
+  const total=a.length/16000,words=[],list=Object.keys(hear).filter(n=>k[n]);let at=0;
+  for(let t=0;t<total;t+=300){
+    if(t&&total-t<1)break; // sisa terlalu pendek ditolak
+    const blob=wav(a.subarray(t*16000,(t+300)*16000)),errors=[];let got;
+    while(!got){
+      const n=list[at];say(`Mendengarkan ${fmt(t)} dari ${fmt(total)} (${n})…`,.1+.7*t/total);
+      try{got=await hear[n](blob,lang,k[n])}
+      catch(e){errors.push(`${n}: ${e.message}`);if(++at>=list.length)throw Error(errors.join(' | '))}
+    }
+    got.forEach(w=>words.push({x:w.x.trim(),s:t+w.s,e:t+w.e}));
   }
   return words;
 }
@@ -239,14 +280,25 @@ function sentences(w){
   return out;
 }
 // AI memilih momen yang menarik dan memberi judul
-async function choose(segs,len,key){
+async function choose(segs,len,k){
+  const ask=async messages=>{
+    if(k.groq)try{
+  const key=k.groq;
   const ids=(await groq('models',key)).data.map(m=>m.id).filter(id=>!/whisper|guard|tts|orpheus|compound|safeguard/i.test(id));
   const model=['llama-3.3-70b','gpt-oss-120b','llama','qwen','gpt-oss'].map(n=>ids.find(id=>id.includes(n))).find(Boolean);
-  const r=await groq('chat/completions',key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,temperature:.3,response_format:{type:'json_object'},messages:[
+  const r=await groq('chat/completions',key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,temperature:.3,response_format:{type:'json_object'},messages})});
+      return r.choices[0].message.content;
+    }catch(e){if(!k.gemini)throw e}
+    const headers={'x-goog-api-key':k.gemini,'Content-Type':'application/json'};
+    const model=(await call('Gemini',GEM+'models?pageSize=200',{headers})).models.filter(m=>m.supportedGenerationMethods?.includes('generateContent')&&/flash/.test(m.name)&&!/lite|image|tts|live|transcribe|audio|preview/.test(m.name)).map(m=>m.name).sort().pop();
+    const r=await call('Gemini',GEM+model+':generateContent',{method:'POST',headers,body:JSON.stringify({systemInstruction:{parts:[{text:messages[0].content}]},contents:[{parts:[{text:messages[1].content}]}],generationConfig:{responseMimeType:'application/json'}})});
+    return r.candidates[0].content.parts.map(p=>p.text||'').join('');
+  };
+  const answer=await ask([
     {role:'system',content:`Kamu editor klip pendek. Dari transkrip (nomor|detik|kalimat), pilih maksimal 8 bagian paling menarik, masing-masing sekitar ${len} detik, utuh satu topik, dibuka kalimat yang memancing rasa penasaran, tidak tumpang tindih. Judul maksimal 6 kata, sesuai isi, tanpa melebih-lebihkan. Balas JSON: {"clips":[{"from":nomor_awal,"to":nomor_akhir,"title":"..."}]}`},
-    {role:'user',content:segs.map((s,i)=>`${i}|${Math.round(s.start)}|${s.text}`).join('\n')}]})});
+    {role:'user',content:segs.map((s,i)=>`${i}|${Math.round(s.start)}|${s.text}`).join('\n')}]);
   const out=[];
-  for(const c of JSON.parse(r.choices[0].message.content).clips){
+  for(const c of JSON.parse(answer).clips){
     const part=segs.slice(c.from,c.to+1);if(!part.length)continue;
     const start=part[0].start,end=part.at(-1).end;
     if(end-start<10||end-start>len*1.8||out.some(o=>start<o.end&&end>o.start))continue;
@@ -274,12 +326,11 @@ $('#go').onclick=async()=>{
   const light=!!localStorage.exeklipCrash||!!localStorage.exeklipLight;if(light)localStorage.exeklipLight='1';localStorage.exeklipCrash='1';drop($('#clips'));$('#clips').textContent='';
   try{
     say('Membaca audio video…',.02);const a=await audio16k(file);
-    const key=$('#key').value.trim();let segs=[],clips=[];
+    const k=keys(),key=k.groq||k.gemini||k.assembly;let segs=[],clips=[];
     if(key){
-      localStorage.exeklipKey=key;
-      segs=sentences(await listen(a,$('#lang').value,key));
+      segs=sentences(await listen(a,$('#lang').value,k));
       say('Memilih momen terbaik…',.85);
-      try{clips=await choose(segs,+$('#len').value,key)}catch{}
+      try{clips=await choose(segs,+$('#len').value,k)}catch{}
     }else{
     say('Memuat model AI (unduhan pertama cukup besar)…',.05);
     const gpu=await ai({type:'load',light:light||ios,model:ios||light?'onnx-community/whisper-tiny_timestamped':'onnx-community/whisper-base_timestamped'});
@@ -303,7 +354,7 @@ $('#go').onclick=async()=>{
     clips.forEach((c,i)=>card(c,i));
     let kept=true;
     try{await tx('readwrite',o=>o.put({id:Date.now(),name:file.name,date:new Date().toLocaleDateString('id-ID'),blob:file,clips:clips.map(({start,end,title,segs,hook})=>({start,end,title,segs,hook}))}));navigator.storage?.persist?.()}catch{kept=false}
-    say(`${clips.length} klip ditemukan. Ketuk video untuk mendengar suaranya.${key&&!byAI?' AI pemilih momen tidak merespons, jadi momennya dipilih otomatis biasa.':''}${key?'':' Teks dibuat tanpa kunci Groq, jadi bisa banyak salah.'}${kept?'':' Penyimpanan browser penuh, jadi klip ini tidak masuk History.'}`,1);
+    say(`${clips.length} klip ditemukan. Ketuk video untuk mendengar suaranya.${key&&!byAI?' AI pemilih momen tidak merespons, jadi momennya dipilih otomatis biasa.':''}${key?'':' Teks dibuat tanpa kunci API, jadi bisa banyak salah.'}${kept?'':' Penyimpanan browser penuh, jadi klip ini tidak masuk History.'}`,1);
   }catch(e){say(/fetch|import/i.test(e.message)?'Gagal mengunduh model AI. Buka lewat link Vercel (bukan pratinjau chat), cek internet, lalu coba lagi.':'Gagal: '+e.message,0)}
   worker?.terminate();worker=null;waiting.clear();localStorage.removeItem('exeklipCrash');
   busy=false;sleep();$('#go').disabled=$('#file').disabled=false;
