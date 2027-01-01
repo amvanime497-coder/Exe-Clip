@@ -80,10 +80,12 @@ body:has(#beranda:not([hidden])) main{padding-bottom:calc(68px + env(safe-area-i
 <p><label>Bahasa bicara <select id="lang"><option value="auto">Otomatis</option><option value="indonesian">Indonesia</option><option value="english">English</option></select></label>
 <label>Durasi klip <select id="len"><option value="30">± 30 detik</option><option value="45" selected>± 45 detik</option><option value="60">± 60 detik</option></select></label></p>
 <p><label>Pakai layanan <select id="svc"><option value="">Otomatis (bergantian)</option><option value="groq">Groq saja</option><option value="gemini">Gemini saja</option><option value="assembly">AssemblyAI saja</option></select></label></p>
-<div id="quota" style="border:1px solid #555;border-radius:10px;padding:12px;white-space:pre-line"></div>
 <p><label>Kunci API Groq (supaya teks akurat)<br><input id="key" type="password" autocomplete="off" placeholder="gsk_..." style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat gratis di <a href="https://console.groq.com/keys" target="_blank" style="color:#fff">console.groq.com/keys</a>. Audio videomu akan dikirim ke Groq. Kunci disimpan di browser ini saja.</small></p>
+<p id="q-groq" style="margin-top:-8px;font-weight:700"></p>
 <p><label>Kunci API Gemini (cadangan, boleh kosong)<br><input id="gkey" type="password" autocomplete="off" style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat di <a href="https://aistudio.google.com/apikey" target="_blank" style="color:#fff">aistudio.google.com/apikey</a>. Dipakai kalau layanan sebelumnya gagal; audiomu dikirim ke sana.</small></p>
+<p id="q-gemini" style="margin-top:-8px;font-weight:700"></p>
 <p><label>Kunci API AssemblyAI (cadangan, boleh kosong)<br><input id="akey" type="password" autocomplete="off" style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat di <a href="https://www.assemblyai.com/dashboard/signup" target="_blank" style="color:#fff">assemblyai.com</a>. Dipakai kalau layanan sebelumnya gagal; audiomu dikirim ke sana.</small></p>
+<p id="q-assembly" style="margin-top:-8px;font-weight:700"></p>
 <p><button id="go" disabled>Analisis dan buat klip</button></p>
 <div class="bar"><b id="prog"></b></div><p id="msg" role="status"></p>
 <div class="grid" id="clips"></div>
@@ -223,14 +225,12 @@ function cool(n,msg,after){
 const usage=()=>load('exeklipUse',[]).filter(u=>Date.now()-u.t<864e5);
 const used=(n,d)=>localStorage.exeklipUse=JSON.stringify([...usage(),{t:Date.now(),n,d}]);
 function quota(){
-  if(!$('#quota'))return;
+  if(!$('#q-groq'))return;
   const c=load('exeklipCool',{}),u=usage(),sum=(n,ms=864e5)=>u.filter(x=>x.n===n&&Date.now()-x.t<ms).reduce((a,x)=>a+x.d,0)/60;
   const wait=n=>{let t=Math.ceil(((c[n]||0)-Date.now())/1000);if(!(t>0))return'';
     return` | tunggu ${Math.floor(t/3600)}j ${Math.floor(t/60)%60}m ${t%60} dtk`};
-  $('#quota').textContent=`Perkiraan dari pemakaian di browser ini (24 jam terakhir)
-Groq: sisa ±${Math.max(0,120-sum('groq')).toFixed(0)} menit hari ini, ±${Math.max(0,30-sum('groq',36e5)).toFixed(0)} menit jam ini${wait('groq')}
-Gemini: terpakai ${sum('gemini').toFixed(0)} menit${wait('gemini')}
-AssemblyAI: terpakai ${sum('assembly').toFixed(0)} menit${wait('assembly')}`;
+  $('#q-groq').textContent=`Sisa ±${Math.max(0,120-sum('groq')).toFixed(0)} menit hari ini, ±${Math.max(0,30-sum('groq',36e5)).toFixed(0)} menit jam ini (perkiraan)${wait('groq')}`;
+  for(const n of ['gemini','assembly'])$('#q-'+n).textContent=`Terpakai ${sum(n).toFixed(0)} menit dalam 24 jam${wait(n)}`;
 }
 setInterval(quota,1000);
 async function groq(path,key,opt={}){
@@ -561,11 +561,11 @@ async function render(c,d,i){
       const output=new M.Output({format:new M.Mp4OutputFormat({fastStart:'in-memory'}),target:new M.BufferTarget()});
       const job=await M.Conversion.init({input:new M.Input({formats:M.ALL_FORMATS,source:new M.BlobSource(file)}),output,
         video:{codec:'avc',frameRate:30,bitrate:8e6,keyFrameInterval:2,forceTranscode:true},
-        audio:{codec:'aac',bitrate:128e3,sampleRate:48000,forceTranscode:true}});
-      if(!job.isValid||job.discardedTracks.length)throw Error('tidak didukung');
+        audio:{codec:'aac',bitrate:128e3}});
+      if(!job.isValid||job.discardedTracks.length)throw Error(job.discardedTracks.map(t=>t.track.type+' '+t.reason).join(', ')||'konversi tidak didukung');
       await job.execute();
-      file=new Blob([output.target.buffer],{type:'video/mp4'});ext='mp4';info.textContent='Format siap untuk diunggah.';
-    }catch(e){info.textContent='Format tidak bisa dirapikan di browser ini. Coba pakai Chrome di laptop.'}
+      file=new Blob([output.target.buffer],{type:'video/mp4'});ext='mp4';info.textContent='Format siap untuk diunggah (v2).';
+    }catch(e){info.textContent='Format GAGAL dirapikan: '+e.message}
     const out=URL.createObjectURL(file);
     let a=d.querySelector('a');if(!a){a=document.createElement('a');a.className='btn';d.append(a)}
     a.href=out;a.download=`exeklip-${i+1}.${ext}`;a.textContent=`Download lagi (${ext.toUpperCase()})`;
