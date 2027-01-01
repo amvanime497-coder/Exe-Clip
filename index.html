@@ -210,7 +210,8 @@ $('#key').onchange=e=>localStorage.exeklipKey=e.target.value.trim();
 async function groq(path,key,opt={}){
   const r=await fetch('https://api.groq.com/openai/v1/'+path,{...opt,headers:{Authorization:'Bearer '+key,...opt.headers}});
   if(r.ok)return r.json();
-  throw Error(r.status===401?'Kunci API salah. Cek lagi kunci Groq kamu.':r.status===429?'Batas gratis Groq tercapai. Tunggu beberapa saat lalu coba lagi.':'Groq menolak permintaan ('+r.status+').');
+  const why=(await r.json().catch(()=>null))?.error?.message||'';
+  throw Error(r.status===401?'Kunci API salah. Cek lagi kunci Groq kamu.':r.status===429?'Batas gratis Groq tercapai. Tunggu beberapa saat lalu coba lagi.':'Groq menolak permintaan ('+r.status+'). '+why);
 }
 function wav(a){
   const d=new DataView(new ArrayBuffer(44+a.length*2)),txt=(o,t)=>[...t].forEach((c,i)=>d.setUint8(o+i,c.charCodeAt(0)));
@@ -222,6 +223,7 @@ function wav(a){
 async function listen(a,lang,key){
   const total=a.length/16000,words=[];
   for(let t=0;t<total;t+=300){
+    if(t&&total-t<1)break; // sisa terlalu pendek ditolak Groq
     say(`Mendengarkan ${fmt(t)} dari ${fmt(total)}…`,.1+.7*t/total);
     const f=new FormData();f.append('file',wav(a.subarray(t*16000,(t+300)*16000)),'audio.wav');
     f.append('model','whisper-large-v3');f.append('response_format','verbose_json');f.append('timestamp_granularities[]','word');
