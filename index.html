@@ -104,6 +104,7 @@ const videos=()=>tx('readonly',s=>s.getAll()).then(a=>a.sort((p,q)=>q.id-p.id)).
 const fmt=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 
 function route(){
+  document.querySelectorAll('#parts video').forEach(v=>v.pause());
   const p=['beranda','edit','potong','history'].includes(location.hash.slice(1))?location.hash.slice(1):'home';
   document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==p);
   $('nav').hidden=p==='home';
@@ -329,7 +330,10 @@ $('#cut').onclick=async()=>{
       const u=URL.createObjectURL(new Blob([output.target.buffer],{type:'video/mp4'}));cutUrls.push(u);
       const a=document.createElement('a');a.className='btn';a.href=u;a.download=`bagian-${i+1}.mp4`;
       a.style.cssText='display:block;max-width:360px;margin:8px auto;text-decoration:none';
-      a.textContent=`Download bagian ${i+1} (${fmt(i*step)}–${fmt(Math.min(total,(i+1)*step))})`;$('#parts').append(a);
+      a.textContent=`Download bagian ${i+1} (${fmt(i*step)}–${fmt(Math.min(total,(i+1)*step))})`;const pv=document.createElement('video');pv.controls=true;pv.playsInline=true;pv.preload='metadata';pv.src=u;
+      pv.style.cssText='display:block;width:100%;max-width:480px;margin:24px auto 0';
+      pv.onplay=()=>document.querySelectorAll('#parts video').forEach(o=>o!==pv&&o.pause());
+      $('#parts').append(pv,a);
     }
     m(`Selesai, ${n} bagian. Download sebelum halaman ditutup.`);
   }catch(e){m('Gagal: '+e.message)}
