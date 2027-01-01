@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png"><link rel="icon" type="image/png" href="icon-192.png"><meta name="apple-mobile-web-app-title" content="ExeKlip">
+<title>ExeKlip — kliping video otomatis</title>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#000;color:#fff;font:16px/1.6 Archivo,sans-serif}
+main{max-width:980px;margin:auto;padding:24px}h1,h2{font-family:Anton,Impact,sans-serif;font-weight:400;line-height:1.05;margin:.3em 0}
+h1{font-size:clamp(64px,17vw,180px)}h2{font-size:36px}
+nav{display:flex;gap:20px;padding:16px 24px;border-bottom:1px solid #333}nav a{color:#888;text-decoration:none}nav a.on{color:#fff;font-weight:700}
+button,.btn,select{font:700 16px Archivo,sans-serif;background:#fff;color:#000;border:2px solid #fff;padding:12px 24px;cursor:pointer}
+button.alt,select{background:#000;color:#fff}button:disabled{opacity:.4}:focus-visible{outline:3px dashed #888;outline-offset:3px}
+.film{display:flex;gap:8px;overflow:hidden;margin:28px 0}.strip{display:flex;gap:8px;animation:run 14s linear infinite}
+.strip i{width:90px;height:150px;border:2px solid #fff;flex:none}.strip i:nth-child(4n+2){background:#fff;height:150px}
+@keyframes run{to{transform:translateX(-392px)}}
+.drop{display:block;border:2px dashed #666;padding:40px;text-align:center;margin:16px 0}
+.bar{height:8px;background:#222}.bar b{display:block;height:100%;width:0;background:#fff;transition:width .3s}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px}
+.clip{border-top:3px solid #fff;padding-top:10px}.clip video,.clip canvas{width:100%;aspect-ratio:9/16;background:#111}
+
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}body{padding-top:env(safe-area-inset-top)}
+button,.btn,select{min-height:48px;border-radius:10px}
+main{padding:20px 16px calc(100px + env(safe-area-inset-bottom))}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:5;background:#000;border-top:1px solid #333;border-bottom:0;gap:0;padding:0 0 env(safe-area-inset-bottom)}
+nav a{flex:1;text-align:center;padding:18px 0}
+@media(max-width:600px){#go,#home .btn,#beranda .btn,.clip button,.clip .btn{display:block!important;width:100%;text-align:center;margin-top:8px}
+label select{display:block;width:100%;margin:4px 0 12px}.grid{grid-template-columns:1fr}.drop{padding:28px 12px}input[type=file]{max-width:100%}}
+#space{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+#home:not([hidden]){display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:calc(100vh - 140px);min-height:calc(100dvh - 140px);text-shadow:0 0 8px #000,0 0 16px #000}
+#home p{max-width:34em}#home .btn{text-shadow:none;width:100%;max-width:320px;text-align:center;margin-top:16px}
+body:has(#home[hidden]) #space{opacity:.5}
+#beranda{text-align:center}#beranda .btn{display:block;max-width:320px;margin:0 auto 40px;text-decoration:none}
+.phone{position:relative;overflow:hidden;width:220px;height:390px;margin:16px auto 24px;border:3px solid #fff;border-radius:28px;background:#000;box-shadow:0 0 40px #fff4;animation:float 5s ease-in-out infinite}
+.eq{position:absolute;inset:60px 20px 170px;display:flex;align-items:center;gap:4px}.eq i{flex:1;height:100%;background:#fff;animation:eq 1.1s ease-in-out infinite alternate}
+.sub{position:absolute;left:8px;right:8px;bottom:60px;font:28px/1.2 Anton,Impact,sans-serif}.sub b{display:inline-block;font-weight:400;animation:word 2.5s infinite}
+.sub b:nth-child(2){animation-delay:.5s}.sub b:nth-child(3){animation-delay:1s}.sub b:nth-child(4){animation-delay:1.5s}.sub b:nth-child(5){animation-delay:2s}
+.line{position:absolute;left:0;top:0;height:6px;background:#fff;animation:fill 10s linear infinite}
+.steps{text-align:left;padding:0;list-style-position:inside}.steps li{border:1px solid #555;border-radius:12px;background:#000c;padding:16px;margin:0 0 12px;text-align:left}
+@keyframes eq{from{transform:scaleY(.1)}to{transform:scaleY(1)}}@keyframes word{0%,20%{color:#ffe600;transform:scale(1.08)}21%,100%{color:#fff;transform:none}}
+@keyframes float{50%{transform:translateY(-12px)}}@keyframes fill{from{width:0}to{width:100%}}
+/* Ringkas: halaman awal dan Beranda muat satu layar */
+@media(max-width:600px){
+main{padding-top:12px}p{margin:8px 0}h2{font-size:26px;margin:4px 0}
+#home h1{font-size:clamp(56px,19vw,96px)}
+#beranda .phone{--h:clamp(140px,calc(100vh - 370px),360px);--h:clamp(140px,calc(100dvh - 370px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),360px);height:var(--h);width:calc(var(--h)*.5625);margin:10px auto 14px;border-radius:18px}
+.eq{inset:12% 12% 46%;gap:2px}.sub{bottom:10%;font-size:clamp(13px,calc(var(--h)*.075),26px)}
+#beranda .btn{margin:0 auto 10px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 0;list-style:none}
+.steps li{padding:10px 6px;margin:0;text-align:center;font-size:13px;line-height:1.3}.steps li br,.steps li span{display:none}
+body:has(#beranda:not([hidden])) main{padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+}
+#beranda:not([hidden]),#edit:not([hidden]),#history:not([hidden]){display:flex;flex-direction:column;justify-content:center;padding-top:24px;min-height:calc(100vh - 112px);min-height:calc(100dvh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+#beranda>*,#edit>*,#history>*{flex:none}#edit h2,#history{text-align:center}.sub b{margin:0 2px}
+@media(max-width:600px){#beranda .phone{--h:clamp(140px,calc(100vh - 410px),360px);--h:clamp(140px,calc(100dvh - 410px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),360px)}}
+</style></head><body>
+<nav hidden><a href="#beranda">Beranda</a><a href="#edit">Edit</a><a href="#history">History</a></nav>
+<canvas id="space" aria-hidden="true"></canvas>
+<main>
+<section id="home">
+<h1>ExeKlip</h1>
+<p>Masukkan satu video panjang. ExeKlip mendengarkan isinya, memilih momen paling ramai, lalu membuat klip 9:16 bersubtitle animasi untuk Shorts, TikTok, dan Reels.</p>
+<a class="btn" href="#beranda" style="display:inline-block;text-decoration:none">Klik mulai</a>
+</section>
+<section id="beranda" hidden>
+<h2>Beranda</h2>
+<p id="stat"></p>
+<div class="phone" aria-hidden="true"><div class="eq"><i style="animation-delay:-0.00s"></i><i style="animation-delay:-0.17s"></i><i style="animation-delay:-0.34s"></i><i style="animation-delay:-0.51s"></i><i style="animation-delay:-0.68s"></i><i style="animation-delay:-0.85s"></i><i style="animation-delay:-1.02s"></i><i style="animation-delay:-1.19s"></i><i style="animation-delay:-1.36s"></i><i style="animation-delay:-1.53s"></i><i style="animation-delay:-1.70s"></i><i style="animation-delay:-1.87s"></i><i style="animation-delay:-2.04s"></i><i style="animation-delay:-2.21s"></i><i style="animation-delay:-2.38s"></i><i style="animation-delay:-2.55s"></i></div>
+<div class="sub"><b>VIDEO</b> <b>PANJANG</b> <b>JADI</b> <b>KLIP</b> <b>VIRAL</b></div><div class="line"></div></div>
+<a class="btn" href="#edit">Buat klip baru</a>
+<h2>Cara pakai</h2>
+<ol class="steps"><li><b>Pilih video</b><br><span>Buka halaman Edit dan masukkan video Anda.</span></li><li><b>Tunggu analisis</b><br><span>ExeKlip mendengarkan ucapan dan memilih momen terbaik.</span></li><li><b>Download klip</b><br><span>Unduh klip 9:16 bersubtitle. Video tetap di perangkat Anda.</span></li></ol>
+</section>
+<section id="edit" hidden>
+<h2>Edit</h2>
+<label class="drop">Pilih video<br><input type="file" id="file" accept="video/*"></label>
+<p><label>Bahasa bicara <select id="lang"><option value="auto">Otomatis</option><option value="indonesian">Indonesia</option><option value="english">English</option></select></label>
+<label>Durasi klip <select id="len"><option value="30">± 30 detik</option><option value="45" selected>± 45 detik</option><option value="60">± 60 detik</option></select></label></p>
+<p><button id="go" disabled>Analisis dan buat klip</button></p>
+<div class="bar"><b id="prog"></b></div><p id="msg" role="status"></p>
+<div class="grid" id="clips"></div>
+</section>
+<section id="history" hidden><h2>History</h2><div id="list"></div><p><button class="alt" id="wipe">Hapus history</button></p></section>
+</main>
+<script type="module">
+const $=s=>document.querySelector(s);
+const load=()=>{try{return JSON.parse(localStorage.exeklip||'[]')}catch{return[]}};
+const save=h=>{try{localStorage.exeklip=JSON.stringify(h.slice(0,20))}catch{}};
+const fmt=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+
+function route(){
+  const p=['beranda','edit','history'].includes(location.hash.slice(1))?location.hash.slice(1):'home';
+  document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==p);
+  $('nav').hidden=p==='home';
+  document.querySelectorAll('nav a').forEach(a=>a.className=a.hash==='#'+p?'on':'');
+  const h=load();
+  $('#stat').textContent=h.length?`${h.length} video sudah dianalisis.`:'Belum ada video yang dianalisis.';
+  const L=$('#list');L.textContent=h.length?'':'Belum ada history. Buat klip pertama di halaman Edit.';
+  h.forEach(x=>{const d=document.createElement('details'),s=document.createElement('summary');
+    s.textContent=`${x.name} (${x.date}), ${x.clips.length} klip`;d.append(s);
+    x.clips.forEach(c=>{const q=document.createElement('p');q.textContent=`${fmt(c.start)}–${fmt(c.end)}: ${c.title}`;d.append(q)});L.append(d)});
+}
+addEventListener('hashchange',route);route();
+$('#wipe').onclick=()=>{save([]);route()};
+
+let file,url,asr,busy=false,lock;
+const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.userAgent));
+const awake=async()=>{try{lock=await navigator.wakeLock.request('screen')}catch{}};
+const sleep=()=>{lock?.release().catch(()=>{});lock=null};
+const say=(t,p)=>{$('#msg').textContent=t;if(p!=null)$('#prog').style.width=p*100+'%'};
+$('#file').onchange=e=>{file=e.target.files[0];$('#go').disabled=!file;say(!file?'':file.size>3e8&&matchMedia('(pointer:coarse)').matches?'Video ini besar untuk HP dan bisa membuat aplikasi tertutup. Coba video di bawah 10 menit.':file.name,0)};
+
+async function audio16k(f){
+  const ac=new AudioContext({sampleRate:16000});
+  try{const b=await ac.decodeAudioData(await f.arrayBuffer());
+    const a=b.getChannelData(0).slice();
+    if(b.numberOfChannels>1){const r=b.getChannelData(1);for(let i=0;i<a.length;i++)a[i]=(a[i]+r[i])/2}
+    return a}finally{ac.close()}
+}
+const rms=(a,s,e)=>{let t=0,n=0;for(let i=s*16000|0;i<Math.min(a.length,e*16000);i+=8){t+=a[i]*a[i];n++}return Math.sqrt(t/(n||1))};
+
+async function detect(a){
+  let best=0,v=0;for(let t=0;t<a.length/16000;t+=30){const x=rms(a,t,t+30);if(x>v){v=x;best=t}}
+  try{const inp=await asr.processor(a.slice(best*16000,(best+30)*16000));
+    const o=await asr.model.generate({...inp,decoder_input_ids:[[50258]],max_new_tokens:1});
+    const ids=o.tolist()[0].map(Number);
+    return ids.includes(50275)?'indonesian':ids.includes(50259)?'english':null;
+  }catch{return null}
+}
+
+function pick(segs,a,len){
+  const hook=/\?|!|ternyata|rahasia|gila|parah|jangan|kenapa|gimana|pertama|banget|secret|never|why|how|crazy|best|worst|actually/gi;
+  const c=segs.map((s,i)=>{
+    let j=i;while(j<segs.length-1&&segs[j].end-s.start<len)j++;
+    const part=segs.slice(i,j+1),start=s.start,end=segs[j].end,d=end-start,text=part.map(x=>x.text).join(' ');
+    const score=(text.split(/\s+/).length/d)+rms(a,start,end)*20+(text.match(hook)||[]).length*.4+((s.text.match(hook)||[]).length);
+    return{start,end,text,score,segs:part,title:s.text.slice(0,70)}
+  }).filter(x=>x.end-x.start>=Math.min(len*.6,a.length/16000*.6));
+  const out=[],max=Math.max(1,Math.min(10,Math.ceil(a.length/16000/len)));
+  for(const x of c.sort((p,q)=>q.score-p.score)){
+    if(out.length<max&&out.every(o=>x.end<=o.start||x.start>=o.end))out.push(x)}
+  return out;
+}
+
+$('#go').onclick=async()=>{
+  if(busy)return;busy=true;awake();$('#go').disabled=$('#file').disabled=true;$('#clips').textContent='';
+  try{
+    say('Membaca audio video…',.02);const a=await audio16k(file);
+    say('Memuat model AI (unduhan pertama cukup besar)…',.05);
+    if(!asr){const{pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1');
+      asr=await pipeline('automatic-speech-recognition',ios?'onnx-community/whisper-tiny':'onnx-community/whisper-base',{dtype:'q8'})}
+    let lang=$('#lang').value;
+    if(lang==='auto'){lang=await detect(a);if(!lang)throw Error('Bahasa tidak terdeteksi. Pilih Indonesia atau English lalu coba lagi.')}
+    const total=a.length/16000,segs=[];
+    for(let t=0;t<total;t+=30){
+      say(`Mendengarkan ${fmt(t)} dari ${fmt(total)}…`,.1+.85*t/total);
+      if(rms(a,t,t+30)<.003)continue;
+      const r=await asr(a.slice(t*16000,(t+30)*16000),{language:lang,task:'transcribe',return_timestamps:true});
+      for(const c of r.chunks||[]){const s=t+c.timestamp[0],e=Math.min(total,t+(c.timestamp[1]??30));
+        if(c.text.trim()&&e>s)segs.push({start:s,end:e,text:c.text.trim()})}
+    }
+    const clips=pick(segs,a,+$('#len').value);
+    if(!clips.length)throw Error('Tidak ada ucapan yang cukup untuk dibuat klip.');
+    url&&URL.revokeObjectURL(url);url=URL.createObjectURL(file);
+    clips.forEach(card);
+    save([{name:file.name,date:new Date().toLocaleDateString('id-ID'),clips:clips.map(({start,end,title})=>({start,end,title}))},...load()]);
+    say(`${clips.length} klip ditemukan. Tekan "Download klip" pada klip yang Anda mau.`,1);
+  }catch(e){say(/fetch|import/i.test(e.message)?'Gagal mengunduh model AI. Buka lewat link Vercel (bukan pratinjau chat), cek internet, lalu coba lagi.':'Gagal: '+e.message,0)}
+  busy=false;sleep();$('#go').disabled=$('#file').disabled=false;
+};
+
+function card(c,i){
+  const d=document.createElement('div');d.className='clip';
+  d.innerHTML='<canvas width="720" height="1280"></canvas><p></p><button>Download klip</button>';
+  d.querySelector('p').textContent=`Klip ${i+1} (${fmt(c.start)}–${fmt(c.end)}): ${c.title}`;
+  const b=d.querySelector('button');
+  b.onclick=async()=>{
+    if(busy)return say('Tunggu proses yang sedang berjalan selesai.');
+    busy=true;awake();b.disabled=true;$('#go').disabled=true;b.textContent='Merender… jangan pindah tab';
+    try{await render(c,d,i);d.querySelector('a').click();b.textContent='Buat ulang'}catch(e){say('Render gagal: '+e.message);b.textContent='Coba lagi'}
+    busy=false;sleep();b.disabled=false;$('#go').disabled=false;
+  };
+  $('#clips').append(d);
+}
+
+// Subtitle: kelompok 3-4 kata, kata aktif kuning, muncul dengan efek pop
+function groups(c){
+  const w=[];c.segs.forEach(s=>{const p=s.text.split(/\s+/),n=p.join('').length;let t=s.start;
+    p.forEach(x=>{const d=(s.end-s.start)*x.length/n;w.push({x:x.toUpperCase(),s:t,e:t+=d})})});
+  const g=[];for(let i=0;i<w.length;i+=3)g.push(w.slice(i,i+3));return g;
+}
+function draw(x,v,c,g,gi){
+  const t=v.currentTime,W=720,H=1280,vw=v.videoWidth,vh=v.videoHeight;
+  const k=g.findIndex(q=>t>=q[0].s&&t<q[q.length-1].e),zoom=1+(k%2===1?.1:0)+Math.max(0,.15-(t-c.start)*.5);
+  const s=Math.max(W/vw,H/vh)*zoom;
+  x.fillStyle='#000';x.fillRect(0,0,W,H);x.drawImage(v,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s);
+  x.fillStyle='#fff';x.fillRect(0,0,W*(t-c.start)/(c.end-c.start),10);
+  if(k<0)return;
+  const q=g[k],age=t-q[0].s,pop=age<.15?.7+age*2:1;
+  x.save();x.translate(W/2,H*.72);x.scale(pop,pop);
+  x.font='64px Anton, Impact, sans-serif';x.textBaseline='middle';x.lineJoin='round';x.lineWidth=12;x.strokeStyle='#000';
+  const lines=[[]];q.forEach(o=>{const l=lines[lines.length-1];
+    if(l.length&&x.measureText([...l,o].map(z=>z.x).join(' ')).width>620)lines.push([o]);else l.push(o)});
+  lines.forEach((l,n)=>{const full=x.measureText(l.map(z=>z.x).join(' ')).width,fit=Math.min(1,640/full);
+    let px=-full*fit/2;
+    l.forEach(o=>{const m=x.measureText(o.x+' ').width*fit;x.strokeText(o.x,px,n*80,m);
+      x.fillStyle=t>=o.s&&t<o.e?'#ffe600':'#fff';x.fillText(o.x,px,n*80,m);px+=m})});
+  x.restore();
+}
+
+async function render(c,d,i){
+  const v=document.createElement('video');v.src=url;v.playsInline=true;v.preload='auto';
+  const ac=new AudioContext(),dest=ac.createMediaStreamDestination();
+  ac.createMediaElementSource(v).connect(dest);const ready=ac.resume();
+  v.play().catch(()=>{});v.pause(); // iOS: putar harus dipicu langsung oleh ketukan
+  try{
+    await ready;
+    await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=()=>no(Error('Format video tidak didukung browser'))});
+    await new Promise(ok=>{v.onseeked=ok;v.currentTime=c.start||.001});
+    await document.fonts.load('64px Anton');
+    const cv=d.querySelector('canvas'),x=cv.getContext('2d'),g=groups(c);
+    const stream=cv.captureStream(30);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+    const type=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+    const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:6e6}),parts=[];
+    rec.ondataavailable=e=>parts.push(e.data);
+    const done=new Promise(ok=>rec.onstop=ok);
+    await v.play();rec.start();
+    await new Promise(ok=>{const f=()=>{draw(x,v,c,g);if(v.currentTime>=c.end||v.ended)ok();else requestAnimationFrame(f)};f()});
+    rec.stop();v.pause();await done;
+    const out=URL.createObjectURL(new Blob(parts,{type})),ext=type.includes('mp4')?'mp4':'webm';
+    let a=d.querySelector('a');if(!a){a=document.createElement('a');a.className='btn';d.append(a)}
+    a.href=out;a.download=`exeklip-${i+1}.${ext}`;a.textContent=`Download lagi (${ext.toUpperCase()})`;
+    const f=new File(parts,a.download,{type:type.split(';')[0]});
+    d.querySelector('.share')?.remove();
+    if(navigator.canShare?.({files:[f]})){const s=document.createElement('button');s.className='alt share';s.textContent='Bagikan atau simpan';
+      s.onclick=()=>navigator.share({files:[f]}).catch(()=>{});d.append(s)}
+  }finally{v.pause();ac.close()}
+}
+
+// Latar luar angkasa: bintang, bulan, Mars, dan pesawat saling tembak
+const sc=$('#space'),g=sc.getContext('2d'),R=Math.random,still=false;
+let W,H,stars,ships,shots=[],booms=[],last=0;
+function size(){const q=Math.min(devicePixelRatio,2);W=innerWidth;H=innerHeight;sc.width=W*q;sc.height=H*q;g.setTransform(q,0,0,q,0,0);
+  stars=Array.from({length:130},()=>({x:R()*W,y:R()*H,r:R()*1.4+.3,v:R()*18+4}));
+  ships=Array.from({length:6},(_,i)=>ship(i%2));if(still)space(0)}
+function ship(team){return{team,x:R()*W,y:team?H*(.04+R()*.2):H*(.74+R()*.2),v:(team?-1:1)*(50+R()*60),cd:R()}}
+const disc=(x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()};
+function planet(x,y,r,c,holes){disc(x,y,r,c);holes.forEach(([a,b,d])=>disc(x+a*r,y+b*r,d*r,'#0004'));
+  const sh=g.createRadialGradient(x-r*.4,y-r*.4,r*.2,x,y,r);sh.addColorStop(0,'#0000');sh.addColorStop(1,'#000c');disc(x,y,r,sh)}
+function space(ms){
+  if(!still)requestAnimationFrame(space);
+  const dt=Math.min(.05,(ms-last)/1000)||0;last=ms;g.clearRect(0,0,W,H);
+  stars.forEach(a=>{a.y=(a.y+a.v*dt)%H;disc(a.x,a.y,a.r,'#fff')});
+  planet(W*.85,H*.13,Math.min(W,H)*.09,'#ddd',[[-.3,-.2,.22],[.35,.25,.16],[-.1,.5,.12]]);
+  planet(W*.08,H*.9,Math.min(W,H)*.22,'#888',[[.2,-.4,.3],[.45,.1,.14],[-.1,.15,.2]]);
+  ships.forEach((a,i)=>{
+    a.x+=a.v*dt;if(a.x<-40)a.x=W+40;if(a.x>W+40)a.x=-40;
+    if((a.cd-=dt)<0){a.cd=.6+R();const foes=ships.filter(f=>f.team!==a.team),f=foes[R()*foes.length|0],ang=Math.atan2(f.y-a.y,f.x-a.x);
+      shots.push({x:a.x,y:a.y,vx:Math.cos(ang)*420,vy:Math.sin(ang)*420,team:a.team,life:3})}
+    g.save();g.translate(a.x,a.y);g.scale(Math.sign(a.v),1);g.fillStyle=a.team?'#aaa':'#fff';
+    g.beginPath();g.moveTo(22,0);g.lineTo(-12,-13);g.lineTo(-5,0);g.lineTo(-12,13);g.fill();
+    disc(-12-R()*5,0,3,'#fff8');g.restore()});
+  shots=shots.filter(b=>{b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
+    g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.moveTo(b.x,b.y);g.lineTo(b.x-b.vx*.035,b.y-b.vy*.035);g.stroke();
+    const i=ships.findIndex(a=>a.team!==b.team&&Math.hypot(a.x-b.x,a.y-b.y)<14);
+    if(i>=0){booms.push({x:b.x,y:b.y,t:0});const t=ships[i].team;ships[i]=ship(t);ships[i].x=t?W+40:-40;return false}
+    return b.life>0});
+  booms=booms.filter(e=>{e.t+=dt;const k=e.t/.6;g.fillStyle=`rgba(255,255,255,${Math.max(0,1-k)})`;
+    for(let i=0;i<12;i++){const a=i*.524;g.fillRect(e.x+Math.cos(a)*k*40,e.y+Math.sin(a)*k*40,3,3)}return k<1});
+}
+addEventListener('resize',size);size();if(!still)requestAnimationFrame(space);else addEventListener('hashchange',()=>space(0));
+</script></body></html>
