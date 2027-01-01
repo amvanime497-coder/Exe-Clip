@@ -168,15 +168,15 @@ const rms=(a,s,e)=>{let t=0,n=0;for(let i=s*16000|0;i<Math.min(a.length,e*16000)
 const workerCode=`
 import{pipeline}from'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1';
 let asr,gpu=false;
-async function load(model){
+async function load(model,big){
   if(asr)return;
   try{if(navigator.gpu&&await navigator.gpu.requestAdapter()){
-    asr=await pipeline('automatic-speech-recognition',model,{device:'webgpu',dtype:{encoder_model:'fp32',decoder_model_merged:'q4'}});gpu=true}}catch(e){asr=null}
+    asr=await pipeline('automatic-speech-recognition',big||model,{device:'webgpu',dtype:{encoder_model:'fp32',decoder_model_merged:'q4'}});gpu=true}}catch(e){asr=null}
   asr||=await pipeline('automatic-speech-recognition',model,{dtype:'q8'});
 }
-onmessage=async({data:{id,type,model,audio,lang}})=>{
+onmessage=async({data:{id,type,model,big,audio,lang}})=>{
   try{let out=null;
-    if(type==='load'){await load(model);out=gpu}
+    if(type==='load'){await load(model,big);out=gpu}
     else if(type==='detect'){
       const inp=await asr.processor(audio);
       const o=await asr.model.generate({...inp,decoder_input_ids:[[50258]],max_new_tokens:1});
@@ -219,7 +219,7 @@ $('#go').onclick=async()=>{
   try{
     say('Membaca audio video…',.02);const a=await audio16k(file);
     say('Memuat model AI (unduhan pertama cukup besar)…',.05);
-    const gpu=await ai({type:'load',model:ios?'onnx-community/whisper-tiny_timestamped':'onnx-community/whisper-base_timestamped'});
+    const gpu=await ai({type:'load',big:matchMedia('(pointer:fine)').matches&&!ios?'onnx-community/whisper-small_timestamped':null,model:ios?'onnx-community/whisper-tiny_timestamped':'onnx-community/whisper-base_timestamped'});
     let lang=$('#lang').value;
     if(lang==='auto'){lang=await detect(a);if(!lang)throw Error('Bahasa tidak terdeteksi. Pilih Indonesia atau English lalu coba lagi.')}
     const total=a.length/16000,segs=[];let began=Date.now();
@@ -237,7 +237,7 @@ $('#go').onclick=async()=>{
     for(let n=0;n<clips.length;n++){say(`Mencari gambar untuk klip ${n+1} dari ${clips.length}…`,.96);
       clips[n].pics=await pictures(clips[n],lang==='english'?'en':'id');clips[n].channel=channelFrom(file.name)}
     url&&URL.revokeObjectURL(url);url=URL.createObjectURL(file);
-    clips.forEach(card);
+    clips.forEach((c,i)=>card(c,i));
     let kept=true;
     try{await tx('readwrite',o=>o.put({id:Date.now(),name:file.name,date:new Date().toLocaleDateString('id-ID'),blob:file,clips:clips.map(({start,end,title,segs,pics,channel})=>({start,end,title,segs,pics,channel}))}));navigator.storage?.persist?.()}catch{kept=false}
     say(`${clips.length} klip ditemukan. Ketuk video untuk mendengar suaranya.${kept?'':' Penyimpanan browser penuh, jadi klip ini tidak masuk History.'}`,1);
