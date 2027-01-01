@@ -105,7 +105,7 @@ function route(){
 addEventListener('hashchange',route);route();
 $('#wipe').onclick=()=>{save([]);route()};
 
-let file,url,asr,busy=false,lock;
+let file,url,busy=false,lock;
 const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.userAgent));
 const awake=async()=>{try{lock=await navigator.wakeLock.request('screen')}catch{}};
 const sleep=()=>{lock?.release().catch(()=>{});lock=null};
@@ -121,13 +121,40 @@ async function audio16k(f){
 }
 const rms=(a,s,e)=>{let t=0,n=0;for(let i=s*16000|0;i<Math.min(a.length,e*16000);i+=8){t+=a[i]*a[i];n++}return Math.sqrt(t/(n||1))};
 
+// AI berjalan di Web Worker supaya tampilan tidak membeku
+const workerCode=`
+import{pipeline}from'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1';
+let asr,gpu=false;
+async function load(model){
+  if(asr)return;
+  try{if(navigator.gpu&&await navigator.gpu.requestAdapter()){
+    asr=await pipeline('automatic-speech-recognition',model,{device:'webgpu',dtype:{encoder_model:'fp32',decoder_model_merged:'q4'}});gpu=true}}catch(e){asr=null}
+  asr||=await pipeline('automatic-speech-recognition',model,{dtype:'q8'});
+}
+onmessage=async({data:{id,type,model,audio,lang}})=>{
+  try{let out=null;
+    if(type==='load'){await load(model);out=gpu}
+    else if(type==='detect'){
+      const inp=await asr.processor(audio);
+      const o=await asr.model.generate({...inp,decoder_input_ids:[[50258]],max_new_tokens:1});
+      const ids=o.tolist()[0].map(Number);
+      out=ids.includes(50275)?'indonesian':ids.includes(50259)?'english':null}
+    else out=(await asr(audio,{language:lang,task:'transcribe',return_timestamps:true})).chunks||[];
+    postMessage({id,out});
+  }catch(e){postMessage({id,error:String(e.message||e)})}
+};`;
+let worker,seq=0;const waiting=new Map();
+function ai(msg){
+  if(!worker){
+    worker=new Worker(URL.createObjectURL(new Blob([workerCode],{type:'text/javascript'})),{type:'module'});
+    worker.onmessage=({data})=>{const w=waiting.get(data.id);waiting.delete(data.id);data.error?w.no(Error(data.error)):w.ok(data.out)};
+    worker.onerror=()=>{waiting.forEach(w=>w.no(Error('Failed to fetch')));waiting.clear();worker.terminate();worker=null};
+  }
+  return new Promise((ok,no)=>{const id=++seq;waiting.set(id,{ok,no});worker.postMessage({id,...msg},msg.audio?[msg.audio.buffer]:[])});
+}
 async function detect(a){
   let best=0,v=0;for(let t=0;t<a.length/16000;t+=30){const x=rms(a,t,t+30);if(x>v){v=x;best=t}}
-  try{const inp=await asr.processor(a.slice(best*16000,(best+30)*16000));
-    const o=await asr.model.generate({...inp,decoder_input_ids:[[50258]],max_new_tokens:1});
-    const ids=o.tolist()[0].map(Number);
-    return ids.includes(50275)?'indonesian':ids.includes(50259)?'english':null;
-  }catch{return null}
+  try{return await ai({type:'detect',audio:a.slice(best*16000,(best+30)*16000)})}catch{return null}
 }
 
 function pick(segs,a,len){
@@ -149,16 +176,16 @@ $('#go').onclick=async()=>{
   try{
     say('Membaca audio video…',.02);const a=await audio16k(file);
     say('Memuat model AI (unduhan pertama cukup besar)…',.05);
-    if(!asr){const{pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1');
-      asr=await pipeline('automatic-speech-recognition',ios?'onnx-community/whisper-tiny':'onnx-community/whisper-base',{dtype:'q8'})}
+    const gpu=await ai({type:'load',model:ios?'onnx-community/whisper-tiny':'onnx-community/whisper-base'});
     let lang=$('#lang').value;
     if(lang==='auto'){lang=await detect(a);if(!lang)throw Error('Bahasa tidak terdeteksi. Pilih Indonesia atau English lalu coba lagi.')}
-    const total=a.length/16000,segs=[];
+    const total=a.length/16000,segs=[];let began=Date.now();
     for(let t=0;t<total;t+=30){
-      say(`Mendengarkan ${fmt(t)} dari ${fmt(total)}…`,.1+.85*t/total);
+      const left=t?Math.ceil((Date.now()-began)/t*(total-t)/60000):0;
+      say(`Mendengarkan ${fmt(t)} dari ${fmt(total)}${gpu?' (pakai GPU)':''}${left?`, sisa sekitar ${left} menit`:'…'}`,.1+.85*t/total);
       if(rms(a,t,t+30)<.003)continue;
-      const r=await asr(a.slice(t*16000,(t+30)*16000),{language:lang,task:'transcribe',return_timestamps:true});
-      for(const c of r.chunks||[]){const s=t+c.timestamp[0],e=Math.min(total,t+(c.timestamp[1]??30));
+      const chunks=await ai({type:'run',lang,audio:a.slice(t*16000,(t+30)*16000)});
+      for(const c of chunks){const s=t+c.timestamp[0],e=Math.min(total,t+(c.timestamp[1]??30));
         if(c.text.trim()&&e>s)segs.push({start:s,end:e,text:c.text.trim()})}
     }
     const clips=pick(segs,a,+$('#len').value);
