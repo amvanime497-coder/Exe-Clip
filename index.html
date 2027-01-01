@@ -79,6 +79,7 @@ body:has(#beranda:not([hidden])) main{padding-bottom:calc(68px + env(safe-area-i
 <label class="drop">Pilih video<br><input type="file" id="file" accept="video/*"></label>
 <p><label>Bahasa bicara <select id="lang"><option value="auto">Otomatis</option><option value="indonesian">Indonesia</option><option value="english">English</option></select></label>
 <label>Durasi klip <select id="len"><option value="30">± 30 detik</option><option value="45" selected>± 45 detik</option><option value="60">± 60 detik</option></select></label></p>
+<p><label>Pakai layanan <select id="svc"><option value="">Otomatis (bergantian)</option><option value="groq">Groq saja</option><option value="gemini">Gemini saja</option><option value="assembly">AssemblyAI saja</option></select></label></p>
 <p><label>Kunci API Groq (supaya teks akurat)<br><input id="key" type="password" autocomplete="off" placeholder="gsk_..." style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat gratis di <a href="https://console.groq.com/keys" target="_blank" style="color:#fff">console.groq.com/keys</a>. Audio videomu akan dikirim ke Groq. Kunci disimpan di browser ini saja.</small></p>
 <p><label>Kunci API Gemini (cadangan, boleh kosong)<br><input id="gkey" type="password" autocomplete="off" style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat di <a href="https://aistudio.google.com/apikey" target="_blank" style="color:#fff">aistudio.google.com/apikey</a>. Dipakai kalau layanan sebelumnya gagal; audiomu dikirim ke sana.</small></p>
 <p><label>Kunci API AssemblyAI (cadangan, boleh kosong)<br><input id="akey" type="password" autocomplete="off" style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat di <a href="https://www.assemblyai.com/dashboard/signup" target="_blank" style="color:#fff">assemblyai.com</a>. Dipakai kalau layanan sebelumnya gagal; audiomu dikirim ke sana.</small></p>
@@ -225,9 +226,18 @@ function wav(a){
 for(const [id,n] of [['gkey','exeklipGemini'],['akey','exeklipAssembly']]){
   $('#'+id).value=localStorage[n]||'';$('#'+id).onchange=e=>localStorage[n]=e.target.value.trim();
 }
-const keys=()=>({groq:$('#key').value.trim(),gemini:$('#gkey').value.trim(),assembly:$('#akey').value.trim()});
+$('#svc').value=localStorage.exeklipSvc||'';$('#svc').onchange=e=>localStorage.exeklipSvc=e.target.value;
+const keys=()=>{const o={groq:$('#key').value.trim(),gemini:$('#gkey').value.trim(),assembly:$('#akey').value.trim()},only=$('#svc').value;
+  if(only)for(const n in o)if(n!==only)o[n]='';
+  return o};
 async function call(name,url,opt){
-  const r=await fetch(url,opt),j=await r.json().catch(()=>null);
+  let r=await fetch(url,opt);
+  for(const d of [5,15,30]){ // server sibuk: tunggu lalu coba lagi
+    if(r.status!==500&&r.status!==503)break;
+    say(`${name} sedang sibuk, coba lagi dalam ${d} detik…`);
+    await new Promise(ok=>setTimeout(ok,d*1000));r=await fetch(url,opt);
+  }
+  const j=await r.json().catch(()=>null);
   if(r.ok&&j)return j;
   throw Error(`${name} menolak (${r.status}). ${j?.error?.message||(typeof j?.error==='string'?j.error:'')}`);
 }
@@ -242,8 +252,9 @@ const hear={
   },
   async gemini(blob,lang,key){
     const data=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.readAsDataURL(blob)});
-    const r=await call('Gemini',GEM+'models/gemini-transcribe-1:generateContent',{method:'POST',headers:{'x-goog-api-key':key,'Content-Type':'application/json'},
+    const ask=m=>call('Gemini',GEM+'models/'+m+':generateContent',{method:'POST',headers:{'x-goog-api-key':key,'Content-Type':'application/json'},
       body:JSON.stringify({contents:[{parts:[{inlineData:{mimeType:'audio/wav',data}}]}],generationConfig:{audioTranscriptionConfig:{wordTimestamp:true,languageCodes:lang==='auto'?[]:[lang==='english'?'en-US':'id-ID']}}})});
+    const r=await ask('gemini-transcribe-1').catch(e=>{if(!/\((404|500|503)\)/.test(e.message))throw e;return ask('gemini-3.5-transcribe')});
     return(r.candidates?.[0]?.content?.parts||[]).flatMap(q=>q.audioTranscription?.words||[]).map(w=>({x:w.word,s:parseFloat(w.startOffset)||0,e:parseFloat(w.endOffset)||0}));
   },
   async assembly(blob,lang,key){
@@ -327,6 +338,7 @@ $('#go').onclick=async()=>{
   try{
     say('Membaca audio video…',.02);const a=await audio16k(file);
     const k=keys(),key=k.groq||k.gemini||k.assembly;let segs=[],clips=[];
+    if($('#svc').value&&!key)throw Error('Kunci untuk layanan yang dipilih masih kosong.');
     if(key){
       segs=sentences(await listen(a,$('#lang').value,k));
       say('Memilih momen terbaik…',.85);
