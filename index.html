@@ -306,7 +306,7 @@ async function choose(segs,len,k){
     return r.candidates[0].content.parts.map(p=>p.text||'').join('');
   };
   const answer=await ask([
-    {role:'system',content:`Kamu editor klip pendek. Dari transkrip (nomor|detik|kalimat), pilih maksimal 8 bagian paling menarik, masing-masing sekitar ${len} detik, utuh satu topik, dibuka kalimat yang memancing rasa penasaran, tidak tumpang tindih. Judul maksimal 6 kata, sesuai isi, tanpa melebih-lebihkan. Balas JSON: {"clips":[{"from":nomor_awal,"to":nomor_akhir,"title":"..."}]}`},
+    {role:'system',content:`Kamu editor klip pendek. Dari transkrip (nomor|detik|kalimat), pilih maksimal 4 bagian paling menarik, masing-masing sekitar ${len} detik, utuh satu topik, dibuka kalimat yang memancing rasa penasaran, tidak tumpang tindih. Judul maksimal 6 kata, sesuai isi, tanpa melebih-lebihkan. Balas JSON: {"clips":[{"from":nomor_awal,"to":nomor_akhir,"title":"..."}]}`},
     {role:'user',content:segs.map((s,i)=>`${i}|${Math.round(s.start)}|${s.text}`).join('\n')}]);
   const out=[];
   for(const c of JSON.parse(answer).clips){
@@ -326,7 +326,7 @@ function pick(segs,a,len){
     const score=(text.split(/\s+/).length/d)+rms(a,start,end)*20+(text.match(hook)||[]).length*.4+((s.text.match(hook)||[]).length);
     return{start,end,text,score,segs:part,title:s.text.slice(0,70)}
   }).filter(x=>x.end-x.start>=Math.min(len*.6,a.length/16000*.6));
-  const out=[],max=Math.max(1,Math.min(10,Math.ceil(a.length/16000/len)));
+  const out=[],max=Math.max(1,Math.min(4,Math.ceil(a.length/16000/len)));
   for(const x of c.sort((p,q)=>q.score-p.score)){
     if(out.length<max&&out.every(o=>x.end<=o.start||x.start>=o.end))out.push(x)}
   return out;
@@ -361,6 +361,7 @@ $('#go').onclick=async()=>{
     }
     const byAI=clips.length>0;
     if(!byAI)clips=pick(segs,a,+$('#len').value);
+    clips=clips.slice(0,4);
     if(!clips.length)throw Error('Tidak ada ucapan yang cukup untuk dibuat klip.');
     url&&URL.revokeObjectURL(url);url=URL.createObjectURL(file);
     clips.forEach((c,i)=>card(c,i));
