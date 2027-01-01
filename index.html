@@ -4,7 +4,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png"><link rel="icon" type="image/png" href="icon-192.png"><meta name="apple-mobile-web-app-title" content="ExeKlip">
 <title>ExeKlip — kliping video otomatis</title>
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;700;800&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#000;color:#fff;font:16px/1.6 Archivo,sans-serif}
 main{max-width:980px;margin:auto;padding:24px}h1,h2{font-family:Anton,Impact,sans-serif;font-weight:400;line-height:1.05;margin:.3em 0}
@@ -79,11 +79,7 @@ body:has(#beranda:not([hidden])) main{padding-bottom:calc(68px + env(safe-area-i
 <label class="drop">Pilih video<br><input type="file" id="file" accept="video/*"></label>
 <p><label>Bahasa bicara <select id="lang"><option value="auto">Otomatis</option><option value="indonesian">Indonesia</option><option value="english">English</option></select></label>
 <label>Durasi klip <select id="len"><option value="30">± 30 detik</option><option value="45" selected>± 45 detik</option><option value="60">± 60 detik</option></select></label></p>
-<details id="manual"><summary>Ganti sendiri (tidak wajib)</summary>
-<p><label>Nama channel (opsional) <input id="channel" placeholder="mis. HAS Creative"></label></p>
-<p><label>Logo (opsional) <input type="file" id="logo" accept="image/*"></label></p>
-<p><label>Gambar sisipan (opsional, boleh banyak) <input type="file" id="broll" accept="image/*" multiple></label></p>
-</details>
+<p><label>Kunci API Groq (supaya teks akurat)<br><input id="key" type="password" autocomplete="off" placeholder="gsk_..." style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat gratis di <a href="https://console.groq.com/keys" target="_blank" style="color:#fff">console.groq.com/keys</a>. Audio videomu akan dikirim ke Groq. Kunci disimpan di browser ini saja.</small></p>
 <p><button id="go" disabled>Analisis dan buat klip</button></p>
 <div class="bar"><b id="prog"></b></div><p id="msg" role="status"></p>
 <div class="grid" id="clips"></div>
@@ -168,15 +164,15 @@ const rms=(a,s,e)=>{let t=0,n=0;for(let i=s*16000|0;i<Math.min(a.length,e*16000)
 const workerCode=`
 import{pipeline}from'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1';
 let asr,gpu=false;
-async function load(model,big){
+async function load(model,light){
   if(asr)return;
-  try{if(navigator.gpu&&await navigator.gpu.requestAdapter()){
-    asr=await pipeline('automatic-speech-recognition',big||model,{device:'webgpu',dtype:{encoder_model:'fp32',decoder_model_merged:'q4'}});gpu=true}}catch(e){asr=null}
+  try{if(!light&&navigator.gpu&&await navigator.gpu.requestAdapter()){
+    asr=await pipeline('automatic-speech-recognition',model,{device:'webgpu',dtype:{encoder_model:'fp32',decoder_model_merged:'q4'}});gpu=true}}catch(e){asr=null}
   asr||=await pipeline('automatic-speech-recognition',model,{dtype:'q8'});
 }
-onmessage=async({data:{id,type,model,big,audio,lang}})=>{
+onmessage=async({data:{id,type,model,light,audio,lang}})=>{
   try{let out=null;
-    if(type==='load'){await load(model,big);out=gpu}
+    if(type==='load'){await load(model,light);out=gpu}
     else if(type==='detect'){
       const inp=await asr.processor(audio);
       const o=await asr.model.generate({...inp,decoder_input_ids:[[50258]],max_new_tokens:1});
@@ -200,6 +196,54 @@ async function detect(a){
   try{return await ai({type:'detect',audio:a.slice(best*16000,(best+30)*16000)})}catch{return null}
 }
 
+$('#key').value=localStorage.exeklipKey||'';
+$('#key').onchange=e=>localStorage.exeklipKey=e.target.value.trim();
+async function groq(path,key,opt={}){
+  const r=await fetch('https://api.groq.com/openai/v1/'+path,{...opt,headers:{Authorization:'Bearer '+key,...opt.headers}});
+  if(r.ok)return r.json();
+  throw Error(r.status===401?'Kunci API salah. Cek lagi kunci Groq kamu.':r.status===429?'Batas gratis Groq tercapai. Tunggu beberapa saat lalu coba lagi.':'Groq menolak permintaan ('+r.status+').');
+}
+function wav(a){
+  const d=new DataView(new ArrayBuffer(44+a.length*2)),txt=(o,t)=>[...t].forEach((c,i)=>d.setUint8(o+i,c.charCodeAt(0)));
+  txt(0,'RIFF');d.setUint32(4,36+a.length*2,true);txt(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);
+  d.setUint32(24,16000,true);d.setUint32(28,32000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);txt(36,'data');d.setUint32(40,a.length*2,true);
+  for(let i=0;i<a.length;i++)d.setInt16(44+i*2,Math.max(-1,Math.min(1,a[i]))*32767,true);
+  return new Blob([d],{type:'audio/wav'});
+}
+async function listen(a,lang,key){
+  const total=a.length/16000,words=[];
+  for(let t=0;t<total;t+=300){
+    say(`Mendengarkan ${fmt(t)} dari ${fmt(total)}…`,.1+.7*t/total);
+    const f=new FormData();f.append('file',wav(a.subarray(t*16000,(t+300)*16000)),'audio.wav');
+    f.append('model','whisper-large-v3');f.append('response_format','verbose_json');f.append('timestamp_granularities[]','word');
+    if(lang!=='auto')f.append('language',lang==='english'?'en':'id');
+    const r=await groq('audio/transcriptions',key,{method:'POST',body:f});
+    (r.words||[]).forEach(w=>words.push({x:w.word.trim(),s:t+w.start,e:t+w.end}));
+  }
+  return words;
+}
+function sentences(w){
+  const out=[];let cur=[];w.forEach((o,n)=>{cur.push(o);const nx=w[n+1];
+    if(!nx||/[.?!]$/.test(o.x)||nx.s-o.e>.6||cur.length>=14){out.push({start:cur[0].s,end:o.e,text:cur.map(z=>z.x).join(' '),words:cur});cur=[]}});
+  return out;
+}
+// AI memilih momen yang menarik dan memberi judul
+async function choose(segs,len,key){
+  const ids=(await groq('models',key)).data.map(m=>m.id).filter(id=>!/whisper|guard|tts|orpheus|compound|safeguard/i.test(id));
+  const model=['llama-3.3-70b','gpt-oss-120b','llama','qwen','gpt-oss'].map(n=>ids.find(id=>id.includes(n))).find(Boolean);
+  const r=await groq('chat/completions',key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,temperature:.3,response_format:{type:'json_object'},messages:[
+    {role:'system',content:`Kamu editor klip pendek. Dari transkrip (nomor|detik|kalimat), pilih maksimal 8 bagian paling menarik, masing-masing sekitar ${len} detik, utuh satu topik, dibuka kalimat yang memancing rasa penasaran, tidak tumpang tindih. Judul maksimal 6 kata, sesuai isi, tanpa melebih-lebihkan. Balas JSON: {"clips":[{"from":nomor_awal,"to":nomor_akhir,"title":"..."}]}`},
+    {role:'user',content:segs.map((s,i)=>`${i}|${Math.round(s.start)}|${s.text}`).join('\n')}]})});
+  const out=[];
+  for(const c of JSON.parse(r.choices[0].message.content).clips){
+    const part=segs.slice(c.from,c.to+1);if(!part.length)continue;
+    const start=part[0].start,end=part.at(-1).end;
+    if(end-start<10||end-start>len*1.8||out.some(o=>start<o.end&&end>o.start))continue;
+    out.push({start,end,segs:part,title:c.title,hook:c.title});
+  }
+  return out;
+}
+
 function pick(segs,a,len){
   const hook=/\?|!|ternyata|rahasia|gila|parah|jangan|kenapa|gimana|pertama|banget|secret|never|why|how|crazy|best|worst|actually/gi;
   const c=segs.map((s,i)=>{
@@ -215,14 +259,22 @@ function pick(segs,a,len){
 }
 
 $('#go').onclick=async()=>{
-  if(busy)return;busy=true;awake();$('#go').disabled=$('#file').disabled=true;drop($('#clips'));$('#clips').textContent='';
+  if(busy)return;busy=true;awake();$('#go').disabled=$('#file').disabled=true;
+  const light=!!localStorage.exeklipCrash||!!localStorage.exeklipLight;if(light)localStorage.exeklipLight='1';localStorage.exeklipCrash='1';drop($('#clips'));$('#clips').textContent='';
   try{
     say('Membaca audio video…',.02);const a=await audio16k(file);
+    const key=$('#key').value.trim();let segs=[],clips=[];
+    if(key){
+      localStorage.exeklipKey=key;
+      segs=sentences(await listen(a,$('#lang').value,key));
+      say('Memilih momen terbaik…',.85);
+      try{clips=await choose(segs,+$('#len').value,key)}catch{}
+    }else{
     say('Memuat model AI (unduhan pertama cukup besar)…',.05);
-    const gpu=await ai({type:'load',big:matchMedia('(pointer:fine)').matches&&!ios?'onnx-community/whisper-small_timestamped':null,model:ios?'onnx-community/whisper-tiny_timestamped':'onnx-community/whisper-base_timestamped'});
+    const gpu=await ai({type:'load',light:light||ios,model:ios||light?'onnx-community/whisper-tiny_timestamped':'onnx-community/whisper-base_timestamped'});
     let lang=$('#lang').value;
     if(lang==='auto'){lang=await detect(a);if(!lang)throw Error('Bahasa tidak terdeteksi. Pilih Indonesia atau English lalu coba lagi.')}
-    const total=a.length/16000,segs=[];let began=Date.now();
+    const total=a.length/16000;let began=Date.now();
     for(let t=0;t<total;t+=30){
       const left=t?Math.ceil((Date.now()-began)/t*(total-t)/60000):0;
       say(`Mendengarkan ${fmt(t)} dari ${fmt(total)}${gpu?' (pakai GPU)':''}${left?`, sisa sekitar ${left} menit`:'…'}`,.1+.85*t/total);
@@ -232,16 +284,17 @@ $('#go').onclick=async()=>{
       let cur=[];w.forEach((o,n)=>{cur.push(o);const nx=w[n+1];
         if(!nx||/[.?!]$/.test(o.x)||nx.s-o.e>.6||cur.length>=12){segs.push({start:cur[0].s,end:o.e,text:cur.map(z=>z.x).join(' '),words:cur});cur=[]}});
     }
-    const clips=pick(segs,a,+$('#len').value);
+    }
+    const byAI=clips.length>0;
+    if(!byAI)clips=pick(segs,a,+$('#len').value);
     if(!clips.length)throw Error('Tidak ada ucapan yang cukup untuk dibuat klip.');
-    for(let n=0;n<clips.length;n++){say(`Mencari gambar untuk klip ${n+1} dari ${clips.length}…`,.96);
-      clips[n].pics=await pictures(clips[n],lang==='english'?'en':'id');clips[n].channel=channelFrom(file.name)}
     url&&URL.revokeObjectURL(url);url=URL.createObjectURL(file);
     clips.forEach((c,i)=>card(c,i));
     let kept=true;
-    try{await tx('readwrite',o=>o.put({id:Date.now(),name:file.name,date:new Date().toLocaleDateString('id-ID'),blob:file,clips:clips.map(({start,end,title,segs,pics,channel})=>({start,end,title,segs,pics,channel}))}));navigator.storage?.persist?.()}catch{kept=false}
-    say(`${clips.length} klip ditemukan. Ketuk video untuk mendengar suaranya.${kept?'':' Penyimpanan browser penuh, jadi klip ini tidak masuk History.'}`,1);
+    try{await tx('readwrite',o=>o.put({id:Date.now(),name:file.name,date:new Date().toLocaleDateString('id-ID'),blob:file,clips:clips.map(({start,end,title,segs,hook})=>({start,end,title,segs,hook}))}));navigator.storage?.persist?.()}catch{kept=false}
+    say(`${clips.length} klip ditemukan. Ketuk video untuk mendengar suaranya.${key&&!byAI?' AI pemilih momen tidak merespons, jadi momennya dipilih otomatis biasa.':''}${key?'':' Teks dibuat tanpa kunci Groq, jadi bisa banyak salah.'}${kept?'':' Penyimpanan browser penuh, jadi klip ini tidak masuk History.'}`,1);
   }catch(e){say(/fetch|import/i.test(e.message)?'Gagal mengunduh model AI. Buka lewat link Vercel (bukan pratinjau chat), cek internet, lalu coba lagi.':'Gagal: '+e.message,0)}
+  worker?.terminate();worker=null;waiting.clear();localStorage.removeItem('exeklipCrash');
   busy=false;sleep();$('#go').disabled=$('#file').disabled=false;
 };
 
@@ -265,46 +318,8 @@ function findFaces(det,v){
   return out.sort((a,b)=>a-b);
 }
 
-// Gambar sisipan (b-roll) dan logo, opsional
-let broll=[],logo=null;
-const img=f=>new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=URL.createObjectURL(f)});
-$('#broll').onchange=async e=>broll=(await Promise.all([...e.target.files].map(img))).filter(Boolean);
-$('#logo').onchange=async e=>logo=e.target.files[0]?await img(e.target.files[0]):null;
-
-// Gambar otomatis: cari di Wikipedia sesuai kata yang sedang diucapkan
-const umum=new Set('yang dan atau ini itu kalau kalo karena sudah udah belum akan bisa juga saja aja banget gimana kenapa seperti kayak dengan untuk buat dari pada mereka kita kami saya aku kamu dia lagi masih jadi tapi tetapi sama orang tahu tau enggak gak nggak tidak bukan ada punya harus mau banyak semua sendiri begitu gitu nanti sekarang waktu terus lalu apa siapa mana memang emang sebenarnya makanya bahkan hanya cuma sampai dalam oleh para about there their would which because really think just that this with have from what they your'.split(' '));
-const cache=new Map();
-function wiki(q,lang){
-  const key=lang+q;
-  if(!cache.has(key))cache.set(key,(async()=>{try{
-    const r=await fetch(`https://${lang}.wikipedia.org/w/api.php?`+new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrsearch:'intitle:'+q,gsrlimit:3,prop:'pageimages|description',piprop:'thumbnail',pithumbsize:500,pilicense:'free'}));
-    const pages=Object.values((await r.json()).query?.pages||{}).sort((a,b)=>a.index-b.index);
-    // halaman tentang orang dilewati supaya tidak salah pasang wajah
-    return pages.find(p=>p.thumbnail&&!/lahir|born|politi|penyanyi|pemain|aktor|aktris|presiden|menteri|singer|actor|player/i.test(p.description||''))?.thumbnail.source||null;
-  }catch{return null}})());
-  return cache.get(key);
-}
-async function pictures(c,lang){
-  const words=c.segs.flatMap(s=>s.words).map(o=>({t:o.s,w:o.x.toLowerCase().replace(/[^\p{L}\p{N}-]/gu,'')}))
-    .filter(o=>o.w.length>4&&!umum.has(o.w));
-  const out=[],used=new Set();let next=c.start+2,tries=0;
-  for(const o of words){
-    if(o.t<next||used.has(o.w)||tries>=25||out.length>=6)continue;
-    used.add(o.w);tries++;
-    const u=await wiki(o.w,lang);
-    if(u&&!out.some(p=>p.url===u)){out.push({t:o.t,url:u});next=o.t+6}
-  }
-  return out;
-}
-const channelFrom=n=>{const p=n.replace(/\.[^.]+$/,'').split(/\s[-|]\s/);return p.length>1?p.pop().trim():''};
-
-// Subtitle: 2-3 kata, waktunya mengikuti tiap kata
-function groups(c){
-  const g=[];let q=[];
-  c.segs.flatMap(s=>s.words).forEach(o=>{const last=q[q.length-1];
-    if(last&&(q.length>=3||o.s-last.e>.35||/[.?!,]$/.test(last.x))){g.push(q);q=[]}q.push(o)});
-  if(q.length)g.push(q);return g;
-}
+// Subtitle: satu kata besar, mengikuti ucapan
+function groups(c){return c.segs.flatMap(s=>s.words).map(o=>[o])}
 
 const pop=a=>a<0?0:a<.12?.6+a*4:a<.2?1.08-(a-.12):1;
 function box(x,px,py,w,h,r,fill){x.fillStyle=fill;x.beginPath();x.roundRect(px,py,w,h,r);x.fill()}
@@ -312,66 +327,38 @@ function draw(x,v,c,g,st){
   const t=v.currentTime,W=720,H=1280,vw=v.videoWidth,vh=v.videoHeight,el=Math.max(0,t-c.start);
   if(!vw)return;
   let k=-1;for(let i=0;i<g.length&&g[i][0].s<=t+.03;i++)k=i;
-  const shot=Math.floor(Math.max(0,k)/3); // ganti sudut tiap 3 kelompok kata
+  const shot=Math.floor(el/6); // ganti sudut tiap 6 detik
 
   if(st.det&&performance.now()-st.seen>300){st.seen=performance.now();const f=findFaces(st.det,v);if(f.length)st.faces=f}
   const target=st.faces.length?st.faces[shot%st.faces.length]:vw/2;
-  const zoom=[1,1.14,1.05,1.2][shot%4]+Math.max(0,.25-el*.8)+(el%4)*.006;
-  const s=Math.max(W/vw,H/vh)*zoom;
+  const s=Math.max(W/vw,H/vh)*(shot%2?1.12:1);
   st.x=st.x==null||Math.abs(target-st.x)>vw*.08?target:st.x+(target-st.x)*.08;
   const dx=Math.min(0,Math.max(W-vw*s,W/2-st.x*s)),dy=(H-vh*s)*.35;
-  x.save();x.filter='saturate(1.25) contrast(1.08)';x.fillStyle='#000';x.fillRect(0,0,W,H);
-  x.drawImage(v,dx,dy,vw*s,vh*s);x.restore();
+  x.fillStyle='#000';x.fillRect(0,0,W,H);x.drawImage(v,dx,dy,vw*s,vh*s);
 
-  // kilatan saat ganti sudut
-  if(k>=0&&k%3===0&&k>0){const a=t-g[k][0].s;if(a>=0&&a<.1){x.fillStyle=`rgba(255,255,255,${.35*(1-a*10)})`;x.fillRect(0,0,W,H)}}
-  x.fillStyle='#ffe600';x.fillRect(0,0,W*el/(c.end-c.start),10);
-
-  // logo dan nama channel
-  if(logo)x.drawImage(logo,32,40,110,110*logo.height/logo.width);
-  const name=$('#channel').value.trim()||c.channel;
-  if(name){box(x,W-400,58,76,54,14,'#f00');x.fillStyle='#fff';x.beginPath();x.moveTo(W-372,72);x.lineTo(W-350,85);x.lineTo(W-372,98);x.fill();
-    x.textAlign='left';x.textBaseline='middle';x.shadowColor='#000';x.shadowBlur=6;
-    x.font='700 26px Archivo, sans-serif';x.fillText('TONTON FULL',W-310,70,280);x.fillStyle='#ffe600';x.fillText(name,W-310,102,280);x.shadowBlur=0}
-
-  // sisipan gambar: unggahan sendiri, kalau kosong pakai gambar otomatis
-  let im=null,a=0;
-  if(broll.length){const n=Math.floor((el-2)/7);a=el-2-n*7;if(el>2&&a<2.5)im=broll[n%broll.length]}
-  else{const h=c.ims?.find(p=>t>=p.t&&t<p.t+2.5);if(h&&h.im.complete&&h.im.naturalWidth){im=h.im;a=t-h.t}}
-  if(im){const r=Math.min(400/im.width,360/im.height),z=pop(a),w=im.width*r*z,h=im.height*r*z;
-    box(x,W/2-w/2-8,990-h/2-8,w+16,h+16,16,'#fff');x.drawImage(im,W/2-w/2,990-h/2,w,h)}
-
-  // ajakan subscribe di tengah klip, komentar di akhir
-  const dur=c.end-c.start,sub=el-dur*.45,com=el-(dur-3);
-  x.textAlign='center';x.textBaseline='middle';
-  if(sub>0&&sub<3){const done=sub>1.4;x.save();x.translate(W/2,1180);x.scale(pop(sub),pop(sub));
-    box(x,-210,-46,420,92,46,done?'#555':'#f00');x.fillStyle='#fff';x.font='700 40px Archivo, sans-serif';x.fillText(done?'SUBSCRIBED ✓':'SUBSCRIBE',0,2);x.restore()}
-  if(com>0){x.save();x.translate(W/2,1180);x.scale(pop(com),pop(com)*(1+Math.sin(com*8)*.03));
-    box(x,-190,-50,380,100,28,'#f00');x.fillStyle='#fff';x.font='700 44px Archivo, sans-serif';x.fillText('💬 KOMEN!',0,2);x.restore()}
+  x.textAlign='center';x.textBaseline='middle';x.lineJoin='round';
+  // judul pembuka 3 detik pertama
+  if(c.hook&&el<3){x.font='700 52px Archivo, sans-serif';x.lineWidth=10;x.strokeStyle='#000';x.fillStyle='#fff';
+    const lines=[''];c.hook.toUpperCase().split(/\s+/).forEach(w=>{const n=lines.length-1,u=(lines[n]+' '+w).trim();if(lines[n]&&x.measureText(u).width>620)lines.push(w);else lines[n]=u});
+    lines.forEach((l,n)=>{x.strokeText(l,W/2,300+n*64,660);x.fillText(l,W/2,300+n*64,660)})}
 
   if(k<0)return;
-  const q=g[k];if(t>q[q.length-1].e+.4)return;
-  const z=pop(t-q[0].s+.03);
-  x.save();x.translate(W/2,H*.66);x.scale(z,z);
-  x.font='76px Anton, Impact, sans-serif';x.textAlign='left';x.lineJoin='round';x.lineWidth=14;x.strokeStyle='#000';
-  const lines=[[]];q.forEach(o=>{const w={...o,x:o.x.toUpperCase().replace(/[.,]$/,'')},l=lines[lines.length-1];
-    if(l.length&&x.measureText([...l,w].map(z=>z.x).join(' ')).width>600)lines.push([w]);else l.push(w)});
-  lines.forEach((l,n)=>{const full=x.measureText(l.map(z=>z.x).join(' ')).width,fit=Math.min(1,640/full);
-    let px=-full*fit/2;
-    l.forEach(o=>{const m=x.measureText(o.x+' ').width*fit,mw=x.measureText(o.x).width*fit;x.strokeText(o.x,px,n*92,mw);
-      x.fillStyle=t>=o.s-.03&&t<o.e+.08?'#ffe600':'#fff';x.fillText(o.x,px,n*92,mw);px+=m})});
-  x.restore();
+  const o=g[k][0];if(t>o.e+.4)return;
+  const z=pop(t-o.s+.08),w=o.x.toUpperCase();
+  x.save();x.translate(W/2,H*.76);x.scale(z,z);
+  x.font='800 84px Archivo, sans-serif';x.lineWidth=20;x.strokeStyle='#2a17c9';x.fillStyle='#fff';
+  x.strokeText(w,0,0,640);x.fillText(w,0,0,640);x.restore();
 }
 
 // Pratinjau langsung: klip yang terlihat langsung diputar (tanpa suara), ketuk untuk suara
 let players=[],active=null;
-const seen=new IntersectionObserver(es=>{es.forEach(e=>e.target.p.ratio=e.intersectionRatio);
+const seen=new IntersectionObserver(es=>{es.forEach(e=>{const p=e.target.p;p.ratio=e.intersectionRatio;if(p.rendering)return;if(e.isIntersecting)p.load();else{if(active===p)stop();p.free()}});
   const best=players.filter(p=>p.ratio>.5).sort((a,b)=>b.ratio-a.ratio)[0];
   if(best&&(!active||active.ratio<=.5))play(best);else if(active&&active.ratio<=.5)stop()},{threshold:[0,.5,.9,1]});
 function stop(){if(active){active.v.pause();active.v.muted=true;active=null}}
 function play(p){
   if(players.some(o=>o.rendering))return;
-  stop();active=p;const {v,c}=p;
+  stop();active=p;p.load();const {v,c}=p;
   if(v.currentTime<c.start||v.currentTime>=c.end)v.currentTime=c.start;
   v.play().catch(()=>{});
   const loop=()=>{if(active!==p)return;
@@ -380,25 +367,28 @@ function play(p){
 }
 
 function card(c,i,wrap=$('#clips'),src=url,key){
-  c.ims=(c.pics||[]).map(p=>{const im=new Image();im.crossOrigin='anonymous';im.src=p.url;return{t:p.t,im}});
   const d=document.createElement('div');d.className='clip';
   d.innerHTML='<canvas width="720" height="1280"></canvas><p></p><button>Download klip</button>';
   d.querySelector('p').textContent=`Klip ${i+1} (${fmt(c.start)}–${fmt(c.end)}): ${c.title}`;
   const cv=d.querySelector('canvas'),b=d.querySelector('button'),v=document.createElement('video');
-  v.muted=true;v.playsInline=true;v.preload='metadata';v.className='src';v.src=src+'#t='+(c.start||.001);
+  v.muted=true;v.playsInline=true;v.preload='metadata';v.className='src';
   d.prepend(v);
   const p=d.p={v,c,cv,src,key,x:cv.getContext('2d'),g:groups(c),ratio:0,st:{faces:[],seen:0,det:null}};
   cv.p=p;players.push(p);
+  const small=()=>{cv.width=360;cv.height=640;p.x.setTransform(.5,0,0,.5,0,0)};small();
+  p.load=()=>{if(!v.getAttribute('src'))v.src=src+'#t='+(c.start||.001)};
+  p.free=()=>{if(v.getAttribute('src')){v.pause();v.removeAttribute('src');v.load()}};
   const still=()=>draw(p.x,v,c,p.g,p.st);
   v.onseeked=v.onloadeddata=still;
   faceAI().then(det=>{p.st.det=det;still()});
-  document.fonts.load('76px Anton').then(still);
+  document.fonts.load('800 84px Archivo').then(still);
   cv.onclick=()=>{if(busy)return;if(active===p&&!v.muted)return stop();play(p);v.muted=false;v.currentTime=c.start;v.play()};
   b.onclick=async()=>{
     if(busy)return say('Tunggu proses yang sedang berjalan selesai.');
     busy=true;stop();p.rendering=true;awake();b.disabled=true;$('#go').disabled=true;b.textContent='Merekam… jangan pindah tab';
+    p.free();cv.width=720;cv.height=1280;
     try{await render(c,d,i);d.querySelector('a').click();b.textContent='Buat ulang'}catch(e){say('Render gagal: '+e.message);b.textContent='Coba lagi'}
-    p.rendering=false;busy=false;sleep();b.disabled=false;$('#go').disabled=false;
+    p.rendering=false;small();p.load();busy=false;sleep();b.disabled=false;$('#go').disabled=false;
   };
   if(key){
     const l=document.createElement('label');l.className='pick';l.innerHTML='<input type="checkbox"> Pilih';
@@ -417,7 +407,7 @@ async function render(c,d,i){
     await ready;
     await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=()=>no(Error('Format video tidak didukung browser'))});
     await new Promise(ok=>{v.onseeked=ok;v.currentTime=c.start||.001});
-    await document.fonts.load('64px Anton');
+    await document.fonts.load('800 84px Archivo');
     const cv=d.querySelector('canvas'),x=cv.getContext('2d'),g=groups(c),st={faces:[],seen:0,det:await faceAI()};
     const stream=cv.captureStream(30);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
     const type=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
@@ -470,4 +460,7 @@ function space(ms){
 }
 addEventListener('resize',size);size();if(!still)requestAnimationFrame(space);else addEventListener('hashchange',()=>space(0));
 addEventListener('hashchange',route);route();
+// muat ulang biasa saat analisis berjalan tidak dihitung sebagai mati mendadak
+addEventListener('beforeunload',()=>localStorage.removeItem('exeklipCrash'));
+if(localStorage.exeklipCrash)say('Analisis terakhir terhenti. Pilih videonya lagi, sekarang dipakai mode hemat memori.');
 </script></body></html>
