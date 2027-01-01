@@ -560,11 +560,10 @@ async function render(c,d,i){
       const M=await import('https://cdn.jsdelivr.net/npm/mediabunny@1.66.7/+esm');
       const output=new M.Output({format:new M.Mp4OutputFormat({fastStart:'in-memory'}),target:new M.BufferTarget()});
       const job=await M.Conversion.init({input:new M.Input({formats:M.ALL_FORMATS,source:new M.BlobSource(file)}),output,
-        video:{codec:'avc',frameRate:30,bitrate:8e6,keyFrameInterval:2,forceTranscode:true},
-        audio:{codec:'aac',bitrate:128e3}});
+        video:{codec:'avc',frameRate:30,bitrate:8e6,keyFrameInterval:2,forceTranscode:true}});
       if(!job.isValid||job.discardedTracks.length)throw Error(job.discardedTracks.map(t=>t.track.type+' '+t.reason).join(', ')||'konversi tidak didukung');
       await job.execute();
-      file=new Blob([output.target.buffer],{type:'video/mp4'});ext='mp4';info.textContent='Format siap untuk diunggah (v2).';
+      file=new Blob([output.target.buffer],{type:'video/mp4'});ext='mp4';info.textContent='Format siap untuk diunggah (v3).';
     }catch(e){info.textContent='Format GAGAL dirapikan: '+e.message}
     const out=URL.createObjectURL(file);
     let a=d.querySelector('a');if(!a){a=document.createElement('a');a.className='btn';d.append(a)}
