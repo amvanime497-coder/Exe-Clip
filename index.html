@@ -80,6 +80,7 @@ body:has(#beranda:not([hidden])) main{padding-bottom:calc(68px + env(safe-area-i
 <p><label>Bahasa bicara <select id="lang"><option value="auto">Otomatis</option><option value="indonesian">Indonesia</option><option value="english">English</option></select></label>
 <label>Durasi klip <select id="len"><option value="30">± 30 detik</option><option value="45" selected>± 45 detik</option><option value="60">± 60 detik</option></select></label></p>
 <p><label>Pakai layanan <select id="svc"><option value="">Otomatis (bergantian)</option><option value="groq">Groq saja</option><option value="gemini">Gemini saja</option><option value="assembly">AssemblyAI saja</option></select></label></p>
+<div id="quota" style="border:1px solid #555;border-radius:10px;padding:12px;white-space:pre-line"></div>
 <p><label>Kunci API Groq (supaya teks akurat)<br><input id="key" type="password" autocomplete="off" placeholder="gsk_..." style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat gratis di <a href="https://console.groq.com/keys" target="_blank" style="color:#fff">console.groq.com/keys</a>. Audio videomu akan dikirim ke Groq. Kunci disimpan di browser ini saja.</small></p>
 <p><label>Kunci API Gemini (cadangan, boleh kosong)<br><input id="gkey" type="password" autocomplete="off" style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat di <a href="https://aistudio.google.com/apikey" target="_blank" style="color:#fff">aistudio.google.com/apikey</a>. Dipakai kalau layanan sebelumnya gagal; audiomu dikirim ke sana.</small></p>
 <p><label>Kunci API AssemblyAI (cadangan, boleh kosong)<br><input id="akey" type="password" autocomplete="off" style="width:100%;max-width:360px;min-height:44px"></label><br><small>Buat di <a href="https://www.assemblyai.com/dashboard/signup" target="_blank" style="color:#fff">assemblyai.com</a>. Dipakai kalau layanan sebelumnya gagal; audiomu dikirim ke sana.</small></p>
@@ -210,10 +211,33 @@ async function detect(a){
 
 $('#key').value=localStorage.exeklipKey||'';
 $('#key').onchange=e=>localStorage.exeklipKey=e.target.value.trim();
+// Kuota: dicatat di browser ini; waktu tunggu diambil dari balasan layanan
+const load=(n,d)=>{try{return JSON.parse(localStorage[n])||d}catch{return d}};
+function cool(n,msg,after){
+  const m=/(?:try again|retry) in\s*((?:[\d.]+\s*(?:ms|h|m|s)\s*)+)/i.exec(msg||'');
+  let sec=0;
+  if(m)for(const[,v,u]of m[1].matchAll(/([\d.]+)\s*(ms|h|m|s)/g))sec+=v*{h:3600,m:60,s:1,ms:.001}[u];
+  sec=sec||+after||0;
+  if(sec)localStorage.exeklipCool=JSON.stringify({...load('exeklipCool',{}),[n]:Date.now()+sec*1000});
+}
+const usage=()=>load('exeklipUse',[]).filter(u=>Date.now()-u.t<864e5);
+const used=(n,d)=>localStorage.exeklipUse=JSON.stringify([...usage(),{t:Date.now(),n,d}]);
+function quota(){
+  if(!$('#quota'))return;
+  const c=load('exeklipCool',{}),u=usage(),sum=(n,ms=864e5)=>u.filter(x=>x.n===n&&Date.now()-x.t<ms).reduce((a,x)=>a+x.d,0)/60;
+  const wait=n=>{let t=Math.ceil(((c[n]||0)-Date.now())/1000);if(!(t>0))return'';
+    return` | tunggu ${Math.floor(t/3600)}j ${Math.floor(t/60)%60}m ${t%60} dtk`};
+  $('#quota').textContent=`Perkiraan dari pemakaian di browser ini (24 jam terakhir)
+Groq: sisa ±${Math.max(0,120-sum('groq')).toFixed(0)} menit hari ini, ±${Math.max(0,30-sum('groq',36e5)).toFixed(0)} menit jam ini${wait('groq')}
+Gemini: terpakai ${sum('gemini').toFixed(0)} menit${wait('gemini')}
+AssemblyAI: terpakai ${sum('assembly').toFixed(0)} menit${wait('assembly')}`;
+}
+setInterval(quota,1000);
 async function groq(path,key,opt={}){
   const r=await fetch('https://api.groq.com/openai/v1/'+path,{...opt,headers:{Authorization:'Bearer '+key,...opt.headers}});
   if(r.ok)return r.json();
   const why=(await r.json().catch(()=>null))?.error?.message||'';
+  if(r.status===429)cool('groq',why,r.headers.get('retry-after'));
   throw Error(r.status===401?'Kunci API salah. Cek lagi kunci Groq kamu.':r.status===429?'Batas gratis Groq tercapai. Tunggu beberapa saat lalu coba lagi.':'Groq menolak permintaan ('+r.status+'). '+why);
 }
 function wav(a){
@@ -239,6 +263,7 @@ async function call(name,url,opt){
   }
   const j=await r.json().catch(()=>null);
   if(r.ok&&j)return j;
+  if(r.status===429)cool(name==='Gemini'?'gemini':'assembly',j?.error?.message,r.headers?.get('retry-after'));
   throw Error(`${name} menolak (${r.status}). ${j?.error?.message||(typeof j?.error==='string'?j.error:'')}`);
 }
 const GEM='https://generativelanguage.googleapis.com/v1beta/';
@@ -281,6 +306,7 @@ async function listen(a,lang,k){
       try{got=await hear[n](blob,lang,k[n])}
       catch(e){errors.push(`${n}: ${e.message}`);if(++at>=list.length)throw Error(errors.join(' | '))}
     }
+    used(list[at],Math.min(300,total-t));
     got.forEach(w=>words.push({x:w.x.trim(),s:t+w.s,e:t+w.e}));
   }
   return words;
